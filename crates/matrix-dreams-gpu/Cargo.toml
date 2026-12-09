@@ -1,0 +1,19 @@
+[package]
+name = "matrix-dreams-gpu"
+description = "Matrix Dreams's wgpu renderer: the rain, bloom and palette passes, shared by the app and the macOS saver bundle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+matrix-dreams-core = { path = "../matrix-dreams-core" }
+wgpu.workspace = true
+pollster.workspace = true
+bytemuck.workspace = true
+anyhow.workspace = true
+image.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

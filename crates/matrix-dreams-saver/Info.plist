@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>MatrixDreams</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.kay-dutch.matrixdreams</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Matrix Dreams</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT. An unofficial fan project, not affiliated with Warner Bros.; glyphs after Rezmason (MIT).</string>
+	<key>NSPrincipalClass</key>
+	<string>MatrixDreamsView</string>
+	<key>ScreenSaverThumbnail</key>
+	<string>thumbnail</string>
+</dict>
+</plist>
