@@ -16,6 +16,8 @@ use matrix_dreams_core::trace::{FLICKER, Trace};
 use matrix_dreams_core::world::Grid;
 use wgpu::util::DeviceExt;
 
+use std::sync::Arc;
+
 use crate::gpu::Gpu;
 
 /// Colour format of offscreen targets (and dumps): plain RGBA8, so the
@@ -319,25 +321,17 @@ pub struct Renderer {
     pub width: u32,
     /// Height of the target in pixels.
     pub height: u32,
-    rain_pipeline: wgpu::RenderPipeline,
-    trace_pipeline: wgpu::RenderPipeline,
+    /// Pipelines, layouts, sampler and atlases, the same for every
+    /// renderer of this GPU and format (`Shared::get`).
+    shared: Arc<Shared>,
     trace_uniform: wgpu::Buffer,
     trace_bind: wgpu::BindGroup,
-    down_pipeline: wgpu::RenderPipeline,
-    composite_pipeline: wgpu::RenderPipeline,
-    /// The composite mixed over the target (see `render_layers`).
-    composite_over: wgpu::RenderPipeline,
     /// The target's format.
     format: wgpu::TextureFormat,
-    /// The title image's size in pixels.
-    title_size: (u32, u32),
     /// A second renderer for a layer over the first (`render_layers`),
-    /// made when first needed: its own targets, palette and bloom size.
+    /// made when first needed: its own targets, palette and bloom size
+    /// (cheap: everything costly is shared).
     overlay: Option<Box<Renderer>>,
-    pass_layout: wgpu::BindGroupLayout,
-    composite_layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
-    atlases: Vec<Atlas>,
     rain_uniform: wgpu::Buffer,
     rain_binds: Vec<wgpu::BindGroup>,
     post_uniform: wgpu::Buffer,
@@ -569,14 +563,45 @@ fn draw(
     pass.draw(0..3, 0..1);
 }
 
-impl Renderer {
-    /// A renderer for a `width × height` target in `format`.
-    pub fn new(
-        gpu: &Gpu,
-        format: wgpu::TextureFormat,
-        width: u32,
-        height: u32,
-    ) -> Result<Renderer> {
+/// What every renderer of one GPU and target format has in common: the
+/// shader modules' pipelines, the bind group layouts, the sampler and the
+/// atlases. Built once (shader compilation and atlas uploads are most of
+/// a renderer's start-up), so more screens and the showcase's overlay
+/// cost only their own targets and uniforms.
+#[derive(Debug)]
+pub(crate) struct Shared {
+    rain_layout: wgpu::BindGroupLayout,
+    pass_layout: wgpu::BindGroupLayout,
+    composite_layout: wgpu::BindGroupLayout,
+    rain_pipeline: wgpu::RenderPipeline,
+    trace_pipeline: wgpu::RenderPipeline,
+    down_pipeline: wgpu::RenderPipeline,
+    composite_pipeline: wgpu::RenderPipeline,
+    /// The composite mixed over the target (see `render_layers`).
+    composite_over: wgpu::RenderPipeline,
+    sampler: wgpu::Sampler,
+    atlases: Vec<Atlas>,
+    figure_atlas: Atlas,
+    /// The showcase's title, "Matrix Dreams", as one distance field.
+    title_atlas: Atlas,
+}
+
+impl Shared {
+    /// The shared set for `format` on `gpu`, built on first use.
+    fn get(gpu: &Gpu, format: wgpu::TextureFormat) -> Result<Arc<Shared>> {
+        let mut cache = gpu
+            .shared
+            .lock()
+            .map_err(|_| anyhow!("renderer cache lock poisoned"))?;
+        if let Some((_, shared)) = cache.iter().find(|(f, _)| *f == format) {
+            return Ok(Arc::clone(shared));
+        }
+        let shared = Arc::new(Shared::new(gpu, format)?);
+        cache.push((format, Arc::clone(&shared)));
+        Ok(shared)
+    }
+
+    fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Result<Shared> {
         let device = &gpu.device;
         let shader = |label: &str, source: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -685,16 +710,6 @@ impl Renderer {
             Atlas::new(gpu, GlyphSet::Resurrections)?,
             Atlas::new(gpu, GlyphSet::Ascii)?,
         ];
-        let trace_uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("trace uniforms"),
-            size: std::mem::size_of::<TraceUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let ascii = atlases
-            .iter()
-            .find(|a| a.set == GlyphSet::Ascii)
-            .context("no ASCII atlas")?;
         let figure_atlas = Atlas::load(
             gpu,
             GlyphSet::Ascii,
@@ -709,9 +724,56 @@ impl Renderer {
             include_bytes!("../../../assets/orbitron/title_sdf.png"),
             "title",
         )?;
+        Ok(Shared {
+            rain_layout,
+            pass_layout,
+            composite_layout,
+            rain_pipeline,
+            trace_pipeline,
+            down_pipeline,
+            composite_pipeline,
+            composite_over,
+            sampler,
+            atlases,
+            figure_atlas,
+            title_atlas,
+        })
+    }
+}
+
+impl Renderer {
+    /// A renderer for a `width × height` target in `format`.
+    pub fn new(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) -> Result<Renderer> {
+        let device = &gpu.device;
+        let shared = Shared::get(gpu, format)?;
+        let Shared {
+            rain_layout,
+            pass_layout,
+            composite_layout,
+            sampler,
+            atlases,
+            figure_atlas,
+            title_atlas,
+            ..
+        } = &*shared;
+        let ascii = atlases
+            .iter()
+            .find(|a| a.set == GlyphSet::Ascii)
+            .context("no ASCII atlas")?;
+        let trace_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("trace uniforms"),
+            size: std::mem::size_of::<TraceUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let trace_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("trace"),
-            layout: &rain_layout,
+            layout: rain_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -723,7 +785,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
+                    resource: wgpu::BindingResource::Sampler(sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -746,7 +808,7 @@ impl Renderer {
             .map(|atlas| {
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("rain"),
-                    layout: &rain_layout,
+                    layout: rain_layout,
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
@@ -758,7 +820,7 @@ impl Renderer {
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&sampler),
+                            resource: wgpu::BindingResource::Sampler(sampler),
                         },
                         wgpu::BindGroupEntry {
                             binding: 3,
@@ -796,9 +858,9 @@ impl Renderer {
         let (width, height) = (width.max(1), height.max(1));
         let targets = Self::targets(
             gpu,
-            &pass_layout,
-            &composite_layout,
-            &sampler,
+            pass_layout,
+            composite_layout,
+            sampler,
             &post_uniform,
             &lut_view,
             (width, height),
@@ -806,22 +868,13 @@ impl Renderer {
             0.1,
         );
         Ok(Renderer {
+            shared: Arc::clone(&shared),
             width,
             height,
-            rain_pipeline,
-            trace_pipeline,
             trace_uniform,
             trace_bind,
-            down_pipeline,
-            composite_pipeline,
-            composite_over,
             format,
-            title_size: (title_atlas.width, title_atlas.height),
             overlay: None,
-            pass_layout,
-            composite_layout,
-            sampler,
-            atlases,
             rain_uniform,
             rain_binds,
             post_uniform,
@@ -950,9 +1003,9 @@ impl Renderer {
     fn rebuild_targets(&mut self, gpu: &Gpu, bloom_size: f32, threshold: f32) {
         self.targets = Self::targets(
             gpu,
-            &self.pass_layout,
-            &self.composite_layout,
-            &self.sampler,
+            &self.shared.pass_layout,
+            &self.shared.composite_layout,
+            &self.shared.sampler,
             &self.post_uniform,
             &self.lut_view,
             (self.width, self.height),
@@ -1068,11 +1121,12 @@ impl Renderer {
     ) {
         self.prepare(gpu, preset);
         let atlas_index = self
+            .shared
             .atlases
             .iter()
             .position(|a| a.set == preset.glyphs)
             .unwrap_or(0);
-        let atlas = &self.atlases[atlas_index];
+        let atlas = &self.shared.atlases[atlas_index];
         let (gw, gh) = preset.glyphs.grid();
         let (change_kind, rate, busy_share, busy_ticks, calm_ticks, blend) = match preset.change {
             Change::Cycle { rate } => (0, rate, 0.0, 1, 1, 0.0),
@@ -1216,8 +1270,8 @@ impl Renderer {
             ],
             title0: [
                 f32::from(u8::from(title.is_some())),
-                self.title_size.1 as f32 / self.title_size.0.max(1) as f32,
-                TITLE_PAD / self.title_size.1.max(1) as f32,
+                self.shared.title_atlas.height as f32 / self.shared.title_atlas.width.max(1) as f32,
+                TITLE_PAD / self.shared.title_atlas.height.max(1) as f32,
                 title::WIDTH,
             ],
             title_bands,
@@ -1271,7 +1325,7 @@ impl Renderer {
         if preset.trace.is_some() {
             draw(
                 &mut encoder,
-                &self.trace_pipeline,
+                &self.shared.trace_pipeline,
                 &self.trace_bind,
                 &[&self.targets.rain.view],
                 stamp(),
@@ -1279,7 +1333,7 @@ impl Renderer {
         } else {
             draw(
                 &mut encoder,
-                &self.rain_pipeline,
+                &self.shared.rain_pipeline,
                 &self.rain_binds[atlas_index],
                 &[&self.targets.rain.view],
                 stamp(),
@@ -1294,7 +1348,7 @@ impl Renderer {
         {
             draw(
                 &mut encoder,
-                &self.down_pipeline,
+                &self.shared.down_pipeline,
                 &down.bind,
                 &[&level.high.view, &level.across.view],
                 stamp(),
@@ -1303,7 +1357,7 @@ impl Renderer {
         match over {
             None => draw(
                 &mut encoder,
-                &self.composite_pipeline,
+                &self.shared.composite_pipeline,
                 &self.targets.composite,
                 &[target],
                 stamp(),
@@ -1325,7 +1379,7 @@ impl Renderer {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                pass.set_pipeline(&self.composite_over);
+                pass.set_pipeline(&self.shared.composite_over);
                 pass.set_bind_group(0, &self.targets.composite, &[]);
                 // Not timed: `MATRIX_DREAMS_GPU_TIMING` covers the stamped passes.
                 pass.draw(0..3, 0..1);

@@ -66,6 +66,10 @@ pub struct Gpu {
     /// Set when the driver reports the device lost (a driver reset, a
     /// GPU switch on a hybrid laptop); everything on it is gone then.
     lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The renderers' pipelines, layouts and atlases, built once per
+    /// target format (`render::Shared`).
+    pub(crate) shared:
+        std::sync::Mutex<Vec<(wgpu::TextureFormat, std::sync::Arc<crate::render::Shared>)>>,
 }
 
 impl Gpu {
@@ -164,6 +168,7 @@ impl Gpu {
             queue,
             timing,
             lost,
+            shared: std::sync::Mutex::new(Vec::new()),
         })
     }
 
