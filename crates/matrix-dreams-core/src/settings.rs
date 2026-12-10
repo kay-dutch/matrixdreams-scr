@@ -46,7 +46,7 @@ impl Default for Settings {
         Settings {
             version: VERSION,
             film: Film::Two,
-            look: Look::Rain,
+            look: Look::Flight,
             effects: true,
             effect_frequency: Frequency::Normal,
             smoothness: Smoothness::Fps30,
@@ -274,7 +274,7 @@ mod tests {
         let d = Settings::default();
         assert_eq!(d.version, 2);
         assert_eq!(d.film, Film::Two);
-        assert_eq!(d.look, Look::Rain);
+        assert_eq!(d.look, Look::Flight);
         assert_eq!(d.smoothness, Smoothness::Fps30);
         assert!(d.effects);
         assert_eq!(d.effect_frequency, Frequency::Normal);

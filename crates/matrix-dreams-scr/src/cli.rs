@@ -163,7 +163,7 @@ pub struct Cli {
     #[arg(long, value_name = "1-4", value_parser = parse_film)]
     pub film: Option<Film>,
 
-    /// How the rain is shown (saved setting, default rain).
+    /// How the rain is shown (saved setting, default flight).
     #[arg(long, value_enum)]
     pub look: Option<LookArg>,
 
