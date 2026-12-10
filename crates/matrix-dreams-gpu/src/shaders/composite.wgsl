@@ -1,0 +1,135 @@
+// The palette pass: rain plus bloom (added *before* the palette, so the
+// glow takes the palette's green), R through the palette, G through the
+// head colour, a little dither against banding.
+
+struct Post {
+    head: vec3<f32>,
+    head_intensity: f32,
+    strength: f32,
+    dither: f32,
+    time: f32,
+    head_glow: f32,
+    trail_glow: f32,
+    soften: f32,             // CRT: share of the blurred image in the picture
+    red: f32,                // 1: B is the figure's red dress, not the depth layer
+    levels: f32,             // bloom levels computed this frame (3 or 5); the rest are left out
+    wipe: vec4<f32>,         // a look raining in over another: progress 0..1 (< 0: none), column width, cell height (px), seed
+    wipe2: vec4<f32>,        // the screen on the desk: x, y from the desk's top, the desk's height (px), -
+};
+
+fn wipe_hash(x: u32) -> f32 {
+    var h = x * 0x9e3779b9u;
+    h ^= h >> 16u;
+    h *= 0x7feb352du;
+    h ^= h >> 15u;
+    return f32(h >> 8u) * (1.0 / 16777216.0);
+}
+
+@group(0) @binding(0) var<uniform> post: Post;
+@group(0) @binding(1) var rain: texture_2d<f32>;
+@group(0) @binding(2) var lin: sampler;
+@group(0) @binding(3) var bloom0: texture_2d<f32>;
+@group(0) @binding(4) var bloom1: texture_2d<f32>;
+@group(0) @binding(5) var bloom2: texture_2d<f32>;
+@group(0) @binding(6) var bloom3: texture_2d<f32>;
+@group(0) @binding(7) var bloom4: texture_2d<f32>;
+@group(0) @binding(8) var lut: texture_2d<f32>;
+
+struct Out {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> Out {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    var o: Out;
+    o.pos = vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+    o.uv = vec2<f32>(p.x, 1.0 - p.y);
+    return o;
+}
+
+fn noise(p: vec2<f32>, t: f32) -> f32 {
+    var x = bitcast<u32>(p.x) * 0x9e3779b9u ^ bitcast<u32>(p.y) * 0x85ebca6bu ^ bitcast<u32>(t);
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return f32(x >> 8u) * (1.0 / 16777216.0);
+}
+
+@fragment
+fn fs_composite(i: Out) -> @location(0) vec4<f32> {
+    var primary = textureLoad(rain, vec2<i32>(i.pos.xy), 0);
+    if (post.soften > 0.0) {
+        // A CRT's soft focus: the bloom's first two levels are blurred,
+        // brightness-preserving copies of the picture.
+        let soft = 0.5 * (textureSampleLevel(bloom0, lin, i.uv, 0.0)
+            + textureSampleLevel(bloom1, lin, i.uv, 0.0));
+        primary = mix(primary, soft, post.soften);
+    }
+    let bloom = textureSampleLevel(bloom0, lin, i.uv, 0.0) * 0.96549
+        + textureSampleLevel(bloom1, lin, i.uv, 0.0) * 0.92832
+        + textureSampleLevel(bloom2, lin, i.uv, 0.0) * 0.88790
+        + textureSampleLevel(bloom3, lin, i.uv, 0.0) * (0.84343 * step(3.5, post.levels))
+        + textureSampleLevel(bloom4, lin, i.uv, 0.0) * (0.79370 * step(4.5, post.levels));
+    // Only heads glow in the films: the trail's bloom is scaled by
+    // `trail_glow` (0 in our presets, 1 in Rezmason's).
+    var b = primary + bloom * post.strength * vec4<f32>(post.trail_glow, 1.0, 1.0, 1.0);
+    // The depth layer (B), out of focus: its first two blurred levels,
+    // under the near rain, through the palette.
+    let far = 0.5 * (textureSampleLevel(bloom0, lin, i.uv, 0.0).b
+        + textureSampleLevel(bloom1, lin, i.uv, 0.0).b);
+    var red = 0.0;
+    if (post.red > 0.0) {
+        // The corridor's figure: her dress (B) in red, with its own glow.
+        red = primary.b + 0.8 * bloom.b * post.strength;
+    } else {
+        b.r = max(b.r, far);
+    }
+    // Interference (A): a wide blur of the glyphs inside the bars, added:
+    // the characters there glow, nothing else changes.
+    let glow = textureSampleLevel(bloom1, lin, i.uv, 0.0).a
+        + textureSampleLevel(bloom2, lin, i.uv, 0.0).a;
+    b.r += 1.6 * glow;
+    // Heads carry a larger halo, green like the film's: their extra bloom
+    // goes through the palette, so the white core keeps its shape.
+    // Capped at the trail's level (0.6): the halo stays green and never
+    // swells the core.
+    let halo = bloom.g * post.strength * (post.head_glow - 1.0);
+    b.r = max(b.r, min(b.r + halo, 0.6));
+    b -= noise(i.pos.xy, post.time) * post.dither / 3.0;
+    let n = f32(textureDimensions(lut).x);
+    let v = clamp(b.r, 0.0, 1.0) * (n - 1.0) / n + 0.5 / n;
+    let base = textureSampleLevel(lut, lin, vec2<f32>(v, 0.5), 0.0).rgb;
+    let head = min(post.head * post.head_intensity * max(b.g, 0.0), vec3<f32>(1.0));
+    // The dress's satin: a rich, deep crimson with
+    // warm scarlet undertones, burgundy in the shadows of the folds, bright
+    // ruby red in the highlights; saturated, neither cherry pink nor orange.
+    let k = red * 2.8;
+    var dress = mix(vec3<f32>(0.0), vec3<f32>(0.42, 0.0, 0.09), clamp(k / 0.35, 0.0, 1.0));
+    dress = mix(dress, vec3<f32>(0.78, 0.05, 0.16), clamp((k - 0.35) / 0.45, 0.0, 1.0));
+    dress = mix(dress, vec3<f32>(1.0, 0.2, 0.25), clamp((k - 0.8) / 0.6, 0.0, 1.0));
+    var colour = base + head + dress;
+    var alpha = 1.0;
+    if (post.wipe.x >= 0.0) {
+        // The showcase's change: the new look rains down over the old one,
+        // column by column, each column's front starting at its own moment
+        // and falling from the desk's top to its bottom, a head's glow at
+        // the front. Above the front the new look, below it still the old.
+        let x = i.pos.x + post.wipe2.x;
+        let y = i.pos.y + post.wipe2.y;
+        let cell = post.wipe.z;
+        let c = u32(max(floor(x / post.wipe.y), 0.0));
+        let delay = 0.5 * wipe_hash(c ^ u32(post.wipe.w));
+        let p = clamp((post.wipe.x - delay) / 0.5, 0.0, 1.0);
+        let front = p * (post.wipe2.z + 6.0 * cell) - 3.0 * cell;
+        alpha = 1.0 - smoothstep(front - 1.5 * cell, front, y);
+        let d = (y - front) / cell;
+        let glow = exp(-d * d) * step(1.0e-4, p) * (1.0 - step(0.9999, p));
+        colour += post.head * 0.7 * glow;
+        alpha = max(alpha, glow);
+    }
+    return vec4<f32>(min(colour, vec3<f32>(1.0)), alpha);
+}

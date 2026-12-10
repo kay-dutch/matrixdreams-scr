@@ -1,0 +1,27 @@
+Matrix Dreams is an unofficial fan project: a derivative work built on the
+open-source projects below. It is not affiliated with, endorsed by or
+connected to the Matrix films, their makers, Warner Bros. or any other
+studio. "The Matrix" is a trademark of Warner Bros. Entertainment Inc.
+
+Matrix Dreams is MIT-licensed (see LICENSE). It includes work by others, under
+their own terms:
+
+The glyph atlases and fonts in assets/rezmason/ come from Rezmason's "matrix"
+(https://github.com/Rezmason/matrix), MIT, Copyright (c) 2018 Rezmason; the
+licence is in assets/rezmason/LICENSE. Many of the rain's parameters follow
+that project's presets and shaders. The glyph designs themselves derive from
+the films' artwork (Warner Bros. / Animal Logic).
+
+The trace program's digits and lettering use Courier Prime
+(assets/courier-prime/), Copyright 2015 The Courier Prime Project Authors,
+under the SIL Open Font License 1.1 (assets/courier-prime/OFL.txt). The
+distance-field atlas is generated from it by tools/make_sdf_atlas.py.
+
+The title lettering (the screensaver's title and the README banner) uses
+Orbitron (assets/orbitron/), Copyright 2018 The Orbitron Project Authors
+(https://github.com/theleagueof/orbitron), under the SIL Open Font License
+1.1 (assets/orbitron/OFL.txt), unmodified; "Orbitron" is a Reserved Font
+Name.
+
+The screensaver shell (windows, input handling, priorities, the Windows
+.scr conventions) comes from the author's NoSignal and Drivey screensavers.
