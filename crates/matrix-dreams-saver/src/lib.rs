@@ -138,6 +138,9 @@ struct Rain {
     preset: Preset,
     seed: u32,
     started: Instant,
+    /// When a view last drew from it (any view): a gap longer than
+    /// `FRESH_AFTER` (the displays asleep) ends in a fresh start.
+    last_frame: Instant,
     /// Views attached; at zero the next view starts a fresh rain.
     live: usize,
 }
@@ -162,8 +165,22 @@ impl Rain {
             settings,
             seed,
             started: Instant::now(),
+            last_frame: Instant::now(),
             live: 0,
         }
+    }
+
+    /// Mark a frame drawn now; after a long gap, start again first: a new
+    /// rain on a new clock, faded in (see `FRESH_AFTER`).
+    fn drawing(&mut self) {
+        let now = Instant::now();
+        let gap = now.duration_since(self.last_frame);
+        if gap >= matrix_dreams_core::FRESH_AFTER {
+            self.seed = matrix_dreams_core::fresh_seed(self.seed);
+            self.started = now;
+            tracing::info!(paused_s = gap.as_secs(), "a fresh start after a long pause");
+        }
+        self.last_frame = now;
     }
 
     /// The shared rain, started if there is none alive or the settings
@@ -351,9 +368,10 @@ impl State {
     /// (a timer's), the clock is snapped to that grid so motion steps
     /// evenly. Returns whether there is one.
     fn frame(&mut self, ahead: f64, period: f64) -> bool {
-        let Ok(rain) = self.rain.lock() else {
+        let Ok(mut rain) = self.rain.lock() else {
             return false;
         };
+        rain.drawing();
         let Some(rect) = self.world.screens.get(self.index).copied() else {
             return false;
         };

@@ -119,6 +119,12 @@ pub struct App {
     /// When the film last changed, for the fade-in.
     switched: Instant,
     started: Instant,
+    /// Where the rain's clock counts from: the start, or the last fresh
+    /// start after a long pause (see `fresh_start`).
+    epoch: Instant,
+    /// When nothing became visible (all windows hidden, the displays off),
+    /// while it lasts.
+    unseen_since: Option<Instant>,
     /// The rain's clock for the frames being drawn: snapped to the frame
     /// grid (see `advance`).
     clock: f64,
@@ -535,12 +541,26 @@ impl App {
     }
 
     /// The frame screen `i` shows now.
+    /// After a long pause (`FRESH_AFTER`), start again as at the start: a
+    /// new rain on a new clock, faded in, the showcase from its title.
+    fn fresh_start(&mut self, paused: Duration) {
+        self.options.seed = matrix_dreams_core::fresh_seed(self.options.seed);
+        self.epoch = Instant::now();
+        self.clock = 0.0;
+        self.switched = Instant::now();
+        tracing::info!(
+            paused_s = paused.as_secs(),
+            seed = self.options.seed,
+            "a fresh start after a long pause"
+        );
+    }
+
     /// Set the rain's clock for the frames about to be drawn, and the
     /// pacing thread's rate for the next: the rate from the smoothness
     /// (`matrix_dreams_core::pace`), a whole number of display refreshes a
     /// frame, the clock snapped to that grid so motion steps evenly.
     fn advance(&mut self) {
-        let elapsed = self.started.elapsed().as_secs_f64();
+        let elapsed = self.epoch.elapsed().as_secs_f64();
         let snapped = match self.options.fixed_fps {
             Some(0) => elapsed,
             Some(fps) => pace::snap(elapsed, 1.0 / f64::from(fps)),
@@ -946,9 +966,17 @@ impl ApplicationHandler<Tick> for App {
         if unseen != self.pace.paused() {
             tracing::info!(unseen, "pausing while unseen");
             self.pace.set_paused(unseen);
+            if unseen {
+                self.unseen_since = Some(Instant::now());
+            } else if let Some(since) = self.unseen_since.take()
+                && since.elapsed() >= matrix_dreams_core::FRESH_AFTER
+            {
+                self.fresh_start(since.elapsed());
+            }
         }
         if unseen {
-            // Still honour the time limit and the host's preview window.
+            // Still honour the time limit (a closed preview window ends the
+            // program through its `Destroyed` event).
             if self
                 .options
                 .exit_after
@@ -1183,6 +1211,8 @@ pub fn run(options: Options) -> Result<()> {
         reference: 0,
         switched: Instant::now(),
         started: Instant::now(),
+        epoch: Instant::now(),
+        unseen_since: None,
         clock: 0.0,
         refresh_hz: 60.0,
         pace,
