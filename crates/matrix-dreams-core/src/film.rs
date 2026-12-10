@@ -407,7 +407,7 @@ pub struct Preset {
     pub corridor: bool,
     /// The woman who now and then walks the corridor (`figure.rs`).
     pub figure: bool,
-    /// Effects now and then (ripples, thunder, sweeps; `effects.rs`).
+    /// Effects now and then (ripples, sweeps, interference; `effects.rs`).
     pub effects: bool,
     /// Seconds per effect slot (see `effects::Frequency::slot`).
     pub effect_every: f32,
@@ -811,7 +811,7 @@ const TUNABLE: &str = "columns, glyph_aspect, edge_crop, stroke, fall_speed, spe
                        head_intensity, head_glow, bloom_size, bloom_levels, bloom_strength, trail_glow, high_pass, dither, \
                        head_r, head_g, head_b, grille, grille_depth, soft, ghost, \
                        ghost_offset, afterglow, failure, depth_scale, depth_dim, \
-                       effects (0/1), effect_every (s), effect (1 squares, 2 thunder, 3 sweep, 4 interference)";
+                       effects (0/1), effect_every (s), effect (1 squares, 3 sweep, 4 interference)";
 
 impl Preset {
     /// Apply overrides like `head_glow=3,columns=50` (for tuning by eye;

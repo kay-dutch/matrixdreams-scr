@@ -47,7 +47,7 @@ The flight sequences, where the rain breaks apart into 3D and the camera sweeps 
 
 And the corridor: an endless passage of code from the first film, slowly advancing into the distance.
 
-The showcase opens with the title, then cycles through every look in turn, each one raining in over the previous one, round and round. Occasionally, an effect sweeps across the entire desk: an expanding square of bright glyphs, a rumble of thunder, or a sweep of light.
+The showcase opens with the title, then cycles through every look in turn, each one raining in over the previous one, round and round. Occasionally, an effect sweeps across the entire desk: an expanding square of bright glyphs, a sweep of light, or interference like an old TV's.
 
 ### Performance
 

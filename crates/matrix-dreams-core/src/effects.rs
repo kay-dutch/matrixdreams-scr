@@ -1,10 +1,8 @@
 //! Effects on the rain, now and then: expanding squares of bright glyphs
-//! (seen on 1's operator screens; Rezmason's "box" ripple), thunder
-//! (Rezmason's flashes, brightest at the top),
-//! and a sweep of light across the desk. Each is placed on the whole
+//! (seen on 1's operator screens; Rezmason's "box" ripple), a sweep of
+//! light across the desk, and interference. Each is placed on the whole
 //! desktop, not one screen: a ripple started on one monitor spreads across
-//! the others, thunder's flash travels sideways from screen to screen, the
-//! sweep runs from the first screen to the last.
+//! the others, the sweep runs from the first screen to the last.
 //!
 //! The schedule is a pure function of the seed and the time (slots of
 //! [`SLOT`] seconds, each with one effect at a random moment, or none), so
@@ -67,9 +65,8 @@ pub enum Kind {
     /// An expanding square of bright glyphs, as on 1's operator screens
     /// (Rezmason's "box" ripple).
     Squares = 1,
-    /// Lightning: the rain flashes brighter twice, most at the top; the flash
-    /// travels sideways from the strike.
-    Thunder = 2,
+    // 2 was thunder (Rezmason's "nightmare" flashes): removed, not in the
+    // films; the other numbers stay as they were.
     /// A band of light runs across the whole desk.
     Sweep = 3,
     /// Interference, like an analog TV's: a few horizontal bars of glow
@@ -78,14 +75,9 @@ pub enum Kind {
     Interference = 4,
 }
 
-/// The kinds, for picking. (Rezmason's circles are left out: they are not
-/// in the films.)
-pub const KINDS: [Kind; 4] = [
-    Kind::Squares,
-    Kind::Thunder,
-    Kind::Sweep,
-    Kind::Interference,
-];
+/// The kinds, for picking. (Rezmason's circles and thunder are left out:
+/// they are not in the films.)
+pub const KINDS: [Kind; 3] = [Kind::Squares, Kind::Sweep, Kind::Interference];
 
 impl Kind {
     /// How long it lasts, seconds.
@@ -93,10 +85,6 @@ impl Kind {
         match self {
             // Slower than Rezmason's: calm.
             Kind::Squares => 8.0,
-            // Long enough for the second flash to cross a two-screen desk:
-            // 2 s on rain.wgsl's clock, which runs at a quarter speed for
-            // thunder; it fades whatever is left over the last 1.6 s.
-            Kind::Thunder => 8.0,
             Kind::Sweep => 5.0,
             Kind::Interference => 6.5,
         }
@@ -165,7 +153,7 @@ pub fn at(seed: u32, t: f32, only: Option<Kind>, every: f32) -> Option<Effect> {
         age,
         // Squares grow from anywhere on the desk (random
         // places, not only the middle), spreading to the other screens;
-        // thunder strikes anywhere not too near an edge.
+        // the others start anywhere not too near an edge.
         at: if kind == Kind::Squares {
             [0.1 + 0.8 * h(salt::AT_X), 0.1 + 0.8 * h(salt::AT_Y)]
         } else {

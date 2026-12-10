@@ -25,7 +25,7 @@ pub struct Settings {
     /// trace program, now and then ending in SYSTEM FAILURE) or "flight"
     /// (the rain, now and then flying into 3D).
     pub look: Look,
-    /// Effects now and then (squares, thunder, sweeps, interference), in
+    /// Effects now and then (squares, sweeps, interference), in
     /// the looks that have them.
     pub effects: bool,
     /// How often effects come.
@@ -199,7 +199,7 @@ impl Settings {
              #             (1's trace program), \"flight\" (the rain, flying into 3D)\n\
              #             \"golden\" (the flight as golden light) or \"corridor\"\n\
              #             (Neo-vision: a corridor of code)\n\
-             #   effects   true or false: squares, thunder, sweeps, interference\n\
+             #   effects   true or false: squares, sweeps, interference\n\
              #   effect_frequency  \"rare\", \"normal\" or \"often\"\n\
              #   smoothness  frame rate: \"10\", \"15\", \"30\" (default), \"60\", or \"auto\"\n\
              #             (60 in 3D motion when idle, on mains power and cool; else 30)\n\
