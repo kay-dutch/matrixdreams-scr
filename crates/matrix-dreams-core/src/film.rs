@@ -378,7 +378,8 @@ pub struct Preset {
     pub head_glow: f32,
     /// The first bloom level's size, as a share of the screen's.
     pub bloom_size: f32,
-    /// Bloom levels computed (1 to 5). The widest two only where they show:
+    /// Bloom levels computed (3 to 5: the composite always reads the first
+    /// three). The widest two only where they show:
     /// measured, they change nothing in 2 and 3's rain and
     /// flight (two passes each frame saved), and a lot where everything
     /// glows (trace, golden, corridor, the operator's CRT).
@@ -844,7 +845,7 @@ impl Preset {
                 "head_glow" => &mut self.head_glow,
                 "bloom_size" => &mut self.bloom_size,
                 "bloom_levels" => {
-                    self.bloom_levels = (v.max(1.0) as u32).min(5);
+                    self.bloom_levels = (v.max(3.0) as u32).min(5);
                     continue;
                 }
                 "bloom_strength" => &mut self.bloom_strength,

@@ -1115,7 +1115,8 @@ impl Renderer {
         let levels = if preset.flight && flight.reveal > 0.0 {
             LEVELS
         } else {
-            (preset.bloom_levels as usize).clamp(1, LEVELS)
+            // At least three: the composite always reads levels 0 to 2.
+            (preset.bloom_levels as usize).clamp(3, LEVELS)
         };
         let mut layer_f = [[0.0f32; 4]; LAYERS];
         let mut layer_u = [[0u32; 4]; LAYERS];

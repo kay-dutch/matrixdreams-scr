@@ -7,6 +7,7 @@
 [![Release][badge-release]](../../releases)
 [![Build][badge-ci]](../../actions/workflows/release.yml)
 [![Platforms][badge-platforms]](../../releases)
+[![Patreon](docs/patreon.svg)](https://patreon.com/k_dutch)
 
 The code rain of the Matrix films as a native screensaver for macOS and
 Windows, written in Rust, made to look like the footage rather than like

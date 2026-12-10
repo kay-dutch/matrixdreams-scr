@@ -93,7 +93,9 @@ impl Kind {
         match self {
             // Slower than Rezmason's: calm.
             Kind::Squares => 8.0,
-            Kind::Thunder => 2.0,
+            // Long enough for the last flash to cross a two-screen desk;
+            // rain.wgsl fades whatever is left over the last 0.4 s.
+            Kind::Thunder => 2.5,
             Kind::Sweep => 5.0,
             Kind::Interference => 6.5,
         }

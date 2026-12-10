@@ -300,6 +300,10 @@ fn effect(p: vec2<f32>) -> vec3<f32> {
             flash = exp(-a / 0.12) + 0.6 * exp(-max(a - 0.3, 0.0) / 0.1) * step(0.3, a)
                 + 0.8 * exp(-max(a - 0.75, 0.0) / 0.15) * step(0.75, a);
         }
+        // Whatever is still flashing on a wide desk's far screens fades
+        // out by the end (`effects.rs`: thunder lasts 2.5 s) rather than
+        // snapping off.
+        flash *= 1.0 - smoothstep(2.1, 2.5, age);
         let top = clamp((p.y - u.fx1.w) / max(u.fx2.x, 1.0), 0.0, 1.0);
         let weight = (1.0 - top) * (1.0 - top);
         return vec3<f32>(1.0 + 3.0 * flash * weight, 0.12 * flash * weight, 0.0);
@@ -701,7 +705,10 @@ fn corridor(world: vec2<f32>, px_range: f32) -> vec2<f32> {
     corridor_red = fig.y;
     // Sparkles: points of white light in the air, on planes that drift
     // toward the eye; each fades in from the dark far away and out again
-    // before it would sweep past the eye.
+    // before it would sweep past the eye. Hashed under the world's seed:
+    // the faces and the figure above leave their own in `seed`, which cut
+    // a sparkle in two along a corner diagonal or her outline.
+    seed = u.seed;
     let fly = travel + u.time * SPARKLE_DRIFT;
     for (var k = 0; k < 8; k++) {
         let zk = (f32(k) + 1.0 - fract(fly / 0.7)) * 0.7;

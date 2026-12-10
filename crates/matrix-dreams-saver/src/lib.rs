@@ -321,6 +321,10 @@ impl State {
             }
             Output::Bitmap(target) => *target = Offscreen::new(&self.gpu, size.0, size.1),
         }
+        // The last frame is the old size: drawing it over the new geometry
+        // would read past its end. Nothing to show until the next one.
+        self.rgba.clear();
+        self.drawn = true;
         self.renderer.resize(&self.gpu, size.0, size.1);
         tracing::info!(width = size.0, height = size.1, "resized");
     }
@@ -690,7 +694,11 @@ define_class!(
             {
                 state.frame(0.0, 0.0);
             }
-            let Some(state) = guard.as_mut().filter(|s| !s.rgba.is_empty()) else {
+            // Only a frame of exactly the current size (a resize clears it).
+            let Some(state) = guard.as_mut().filter(|s| {
+                let (w, h) = s.output.size();
+                !s.rgba.is_empty() && s.rgba.len() == w as usize * h as usize * 4
+            }) else {
                 NSColor::blackColor().setFill();
                 objc2_app_kit::NSRectFill(bounds);
                 return;
