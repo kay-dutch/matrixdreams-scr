@@ -2,10 +2,20 @@
   <img src="docs/banner.png" alt="Matrix Dreams: the code rain, as a screen saver for macOS and Windows" width="820">
 </h1>
 
+[![Licence][badge-licence]](./LICENSE)
+[![Rust][badge-rust]](https://www.rust-lang.org/)
+[![Release][badge-release]](../../releases)
+[![Build][badge-ci]](../../actions/workflows/release.yml)
+[![Platforms][badge-platforms]](../../releases)
+
 The code rain of the Matrix films as a native screensaver for macOS and
 Windows, written in Rust, made to look like the footage rather than like
 the usual approximations, and built for several monitors: every screen
 shows its part of one rain that covers the whole desktop.
+
+<img src="docs/panorama.png" alt="Three monitors side by side: an endless corridor of green code, its far end on the middle screen, its walls carrying on across the left and right ones" width="820">
+
+<sub>With three monitors, the corridor of code surrounds you.</sub>
 
 **An unofficial fan project.** Matrix Dreams is a fan-made screensaver that incorporates and adapts open-source software and freely licensed fonts:
 
@@ -105,3 +115,9 @@ machine, and faster than real time on most.
 
 The glyph atlases are Rezmason's (https://github.com/Rezmason/matrix,
 MIT), whose careful study of the films this project builds on. See NOTICE.
+
+[badge-licence]: https://img.shields.io/github/license/kay-dutch/matrixdreams-scr?style=for-the-badge&color=3CC244
+[badge-rust]: https://img.shields.io/badge/Rust-%23000000.svg?style=for-the-badge&logo=rust&logoColor=white
+[badge-release]: https://img.shields.io/github/v/release/kay-dutch/matrixdreams-scr?style=for-the-badge&color=3CC244&label=release
+[badge-ci]: https://img.shields.io/github/actions/workflow/status/kay-dutch/matrixdreams-scr/release.yml?style=for-the-badge&label=build
+[badge-platforms]: https://img.shields.io/badge/macOS%20%7C%20Windows-screen%20saver-3CC244?style=for-the-badge
