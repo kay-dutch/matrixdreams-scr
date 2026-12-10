@@ -7,41 +7,40 @@ Windows, written in Rust, made to look like the footage rather than like
 the usual approximations, and built for several monitors: every screen
 shows its part of one rain that covers the whole desktop.
 
-**An unofficial fan project.** Matrix Dreams is a derivative work built on
-open-source projects: Rezmason's [matrix](https://github.com/Rezmason/matrix)
-(MIT) for the glyphs and much of the rain's look, Courier Prime and Orbitron (SIL Open
-Font License) for the trace program's digits and the title, and the author's own NoSignal
-and Drivey screensavers (MIT) for the screensaver shell (see NOTICE). It is
-not affiliated with, endorsed by or connected to the Matrix films, their
-makers, Warner Bros. or any other studio. "The Matrix" is a trademark of
-Warner Bros. Entertainment Inc.
+**An unofficial fan project.** Matrix Dreams is a fan-made screensaver that incorporates and adapts open-source software and freely licensed fonts:
+
+- **[Rezmason's matrix](https://github.com/Rezmason/matrix) (MIT License)** - source for the glyph artwork and much of the digital rain rendering.
+- **Courier Prime and Orbitron (SIL Open Font License)** - used for the trace program's digits and the title.
+- **NoSignal and Drivey (MIT License)** - the author's own screensavers, providing the screensaver shell.
+
+See [NOTICE](NOTICE) for third-party attributions, license texts, and acknowledgements.
+
+Matrix Dreams is an independent fan project. It is not affiliated with, endorsed by, sponsored by, or connected to Warner Bros. Entertainment Inc., the filmmakers, or any other rights holders associated with The Matrix films.
+
+"The Matrix" is a trademark of Warner Bros. Entertainment Inc. References to the films are for identification and descriptive purposes only.
 
 The four films' rain, numbered as the project numbers them:
 
 | | |
 |---|---|
-| **1** | The 1st movie (1999): taller glyphs, one flat green, few white heads, glyphs that switch together |
-| **2** | The 2nd movie (2003): the rain people remember, the default |
-| **3** | The 3rd movie (2003): as 2 |
-| **4** | The 4th movie (2021): Andrew Glass's 135 glyphs, a cooler green |
+| **1** | Inspired by The Matrix (1999): taller glyphs, uniform green, sparse white highlights, synchronized glyph changes. |
+| **2** | Inspired by The Matrix Reloaded (2003): the classic digital rain look, with richer glyph variations. |
+| **3** | Inspired by The Matrix Revolutions (2003): a variation on the visual style of Reloaded. |
+| **4** | Inspired by The Matrix Resurrections (2021): Andrew Glass's 135-glyph set and a cooler green palette. |
 
-Looks: the rain itself; the rain on an operator's CRT monitor (grille,
-soft focus, afterglow); 1's trace program, where every screen traces a
-phone number, then another, now and then (about every 16 minutes on the
-whole desk) interrupted by SYSTEM FAILURE; the flight, where the rain
-breaks up into 3D and the camera flies through it, across every screen,
-before coming to rest before a new wall of rain; the same flight in 3's
-golden light; both also in 3D all the time, flying on without ever
-coming to rest; and 1's Neo-vision corridor, an endless corridor of code
-walked slowly down, where now and then a woman in a red dress walks away
-ahead, far off and faint. The showcase opens with the title and then
-shows every look in turn, each raining in over the last, round and round.
-Now and then an effect crosses the whole desk: an expanding square of
-bright glyphs, thunder, a sweep of light.
+### Looks
 
-It is meant to be light on the machine: it runs at idle priority, draws
-30 frames a second by default, and draws nothing while the displays are
-off or every window is covered.
+The rain itself; the rain on an operator's CRT monitor, complete with grille, soft focus, and phosphor afterglow; the trace program from the first film, where each screen traces a phone number, then another, occasionally interrupted by **SYSTEM FAILURE** (roughly every 16 minutes across the entire desk).
+
+The flight sequences, where the rain breaks apart into 3D and the camera sweeps through it, across every screen, before coming to rest in front of a new wall of rain. The same flight in the golden light of the third film. Both sequences are also available as continuous 3D flights, moving endlessly without coming to rest.
+
+And the corridor: an endless passage of code from the first film, slowly advancing into the distance.
+
+The showcase opens with the title, then cycles through every look in turn, each one raining in over the previous one, round and round. Occasionally, an effect sweeps across the entire desk: an expanding square of bright glyphs, a rumble of thunder, or a sweep of light.
+
+### Performance
+
+Designed to be light on the machine. Matrix Dreams runs at idle process priority, renders at 30 FPS by default, and stops drawing when displays are off or every window is covered.
 
 ## Installing
 
