@@ -59,28 +59,44 @@ fn noise(p: vec2<f32>, t: f32) -> f32 {
     return f32(x >> 8u) * (1.0 / 16777216.0);
 }
 
+// A bloom level at `uv`, blurred down: the level holds its blur across
+// (`bloom.wgsl`), and the 3-tap blur down is done here, at the level's own
+// texel spacing; the same as a pass of its own, up to rounding and the
+// outermost half texel.
+fn level(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
+    let o = vec2<f32>(0.0, 1.0 / f32(textureDimensions(t).y));
+    return textureSampleLevel(t, lin, uv, 0.0) * 0.442
+        + (textureSampleLevel(t, lin, uv + o, 0.0)
+            + textureSampleLevel(t, lin, uv - o, 0.0)) * 0.279;
+}
+
 @fragment
 fn fs_composite(i: Out) -> @location(0) vec4<f32> {
     var primary = textureLoad(rain, vec2<i32>(i.pos.xy), 0);
+    // Each level read once; the widest two only when computed this frame.
+    let b0 = level(bloom0, i.uv);
+    let b1 = level(bloom1, i.uv);
+    let b2 = level(bloom2, i.uv);
+    var b3 = vec4<f32>(0.0);
+    var b4 = vec4<f32>(0.0);
+    if (post.levels > 3.5) {
+        b3 = level(bloom3, i.uv);
+    }
+    if (post.levels > 4.5) {
+        b4 = level(bloom4, i.uv);
+    }
     if (post.soften > 0.0) {
         // A CRT's soft focus: the bloom's first two levels are blurred,
         // brightness-preserving copies of the picture.
-        let soft = 0.5 * (textureSampleLevel(bloom0, lin, i.uv, 0.0)
-            + textureSampleLevel(bloom1, lin, i.uv, 0.0));
-        primary = mix(primary, soft, post.soften);
+        primary = mix(primary, 0.5 * (b0 + b1), post.soften);
     }
-    let bloom = textureSampleLevel(bloom0, lin, i.uv, 0.0) * 0.96549
-        + textureSampleLevel(bloom1, lin, i.uv, 0.0) * 0.92832
-        + textureSampleLevel(bloom2, lin, i.uv, 0.0) * 0.88790
-        + textureSampleLevel(bloom3, lin, i.uv, 0.0) * (0.84343 * step(3.5, post.levels))
-        + textureSampleLevel(bloom4, lin, i.uv, 0.0) * (0.79370 * step(4.5, post.levels));
+    let bloom = b0 * 0.96549 + b1 * 0.92832 + b2 * 0.88790 + b3 * 0.84343 + b4 * 0.79370;
     // Only heads glow in the films: the trail's bloom is scaled by
     // `trail_glow` (0 in our presets, 1 in Rezmason's).
     var b = primary + bloom * post.strength * vec4<f32>(post.trail_glow, 1.0, 1.0, 1.0);
     // The depth layer (B), out of focus: its first two blurred levels,
     // under the near rain, through the palette.
-    let far = 0.5 * (textureSampleLevel(bloom0, lin, i.uv, 0.0).b
-        + textureSampleLevel(bloom1, lin, i.uv, 0.0).b);
+    let far = 0.5 * (b0.b + b1.b);
     var red = 0.0;
     if (post.red > 0.0) {
         // The corridor's figure: her dress (B) in red, with its own glow.
@@ -90,8 +106,7 @@ fn fs_composite(i: Out) -> @location(0) vec4<f32> {
     }
     // Interference (A): a wide blur of the glyphs inside the bars, added:
     // the characters there glow, nothing else changes.
-    let glow = textureSampleLevel(bloom1, lin, i.uv, 0.0).a
-        + textureSampleLevel(bloom2, lin, i.uv, 0.0).a;
+    let glow = b1.a + b2.a;
     b.r += 1.6 * glow;
     // Heads carry a larger halo, green like the film's: their extra bloom
     // goes through the palette, so the white core keeps its shape.

@@ -2,17 +2,18 @@
 // high-passed and downsampled from the one before (the first from the
 // rain), each blurred once with a 3-tap kernel.
 //
-// Two passes per level: `fs_down` writes the level's high-passed
-// downsample (the next level's source) and, from the same samples, its
-// blur across; `fs_blur` blurs that down. Same result as three passes, one
-// render pass fewer per level (CPU cost is per pass).
+// One pass per level: `fs_down` writes the level's high-passed downsample
+// (the next level's source) and, from the same samples, its blur across.
+// The blur down is done where the level is read, in `composite.wgsl`: the
+// same picture as a pass of its own (the blurs and the bilinear upsampling
+// are all linear, so they commute), two render passes fewer per level
+// pair (CPU cost is per pass).
 
 struct Pass {
     src_texel: vec2<f32>,    // 1 / source size
-    dir: vec2<f32>,          // fs_blur: direction in source texels
-    threshold: f32,          // fs_down: high pass
+    threshold: f32,          // high pass
     _pad: f32,
-    dst_texel: vec2<f32>,    // fs_down: 1 / this level's size
+    dst_texel: vec2<f32>,    // 1 / this level's size
 };
 
 @group(0) @binding(0) var<uniform> pass_u: Pass;
@@ -64,12 +65,4 @@ fn fs_down(i: Out) -> Down {
     r.high = here;
     r.across = here * 0.442 + (down(lo) + down(hi)) * 0.279;
     return r;
-}
-
-@fragment
-fn fs_blur(i: Out) -> @location(0) vec4<f32> {
-    let o = pass_u.dir * pass_u.src_texel;
-    return textureSampleLevel(src, samp, i.uv, 0.0) * 0.442
-        + (textureSampleLevel(src, samp, i.uv + o, 0.0)
-            + textureSampleLevel(src, samp, i.uv - o, 0.0)) * 0.279;
 }

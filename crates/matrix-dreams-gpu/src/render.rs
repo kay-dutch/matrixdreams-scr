@@ -166,7 +166,6 @@ struct TraceUniform {
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct PassUniform {
     src_texel: [f32; 2],
-    dir: [f32; 2],
     threshold: f32,
     _pad: f32,
     dst_texel: [f32; 2],
@@ -286,12 +285,12 @@ impl Target {
     }
 }
 
-/// One bloom level: high-passed, blurred across, blurred down.
+/// One bloom level: high-passed, and blurred across (the composite blurs
+/// it down as it reads it).
 #[derive(Debug)]
 struct Level {
     high: Target,
     across: Target,
-    out: Target,
 }
 
 /// One full-screen pass of the bloom: where it draws and with what.
@@ -307,8 +306,8 @@ struct BloomPass {
 struct Targets {
     rain: Target,
     levels: Vec<Level>,
-    /// Per level: downsample and blur across (two targets), blur down.
-    passes: Vec<[BloomPass; 2]>,
+    /// Per level: downsample and blur across (two targets).
+    passes: Vec<BloomPass>,
     composite: wgpu::BindGroup,
     bloom_size: f32,
 }
@@ -325,7 +324,6 @@ pub struct Renderer {
     trace_uniform: wgpu::Buffer,
     trace_bind: wgpu::BindGroup,
     down_pipeline: wgpu::RenderPipeline,
-    blur_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
     /// The composite mixed over the target (see `render_layers`).
     composite_over: wgpu::RenderPipeline,
@@ -646,15 +644,6 @@ impl Renderer {
             &[HDR, HDR],
             None,
         );
-        let blur_pipeline = pipeline(
-            gpu,
-            "blur",
-            &bloom_module,
-            "fs_blur",
-            &pass_layout,
-            &[HDR],
-            None,
-        );
         let composite_pipeline = pipeline(
             gpu,
             "composite",
@@ -824,7 +813,6 @@ impl Renderer {
             trace_uniform,
             trace_bind,
             down_pipeline,
-            blur_pipeline,
             composite_pipeline,
             composite_over,
             format,
@@ -870,16 +858,14 @@ impl Renderer {
                 Level {
                     high: Target::new(gpu, "bloom high", size),
                     across: Target::new(gpu, "bloom across", size),
-                    out: Target::new(gpu, "bloom out", size),
                 }
             })
             .collect();
-        let bloom_pass = |src: &Target, dir: [f32; 2], dst: &Target| {
+        let bloom_pass = |src: &Target, dst: &Target| {
             let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("bloom pass"),
                 contents: bytemuck::bytes_of(&PassUniform {
                     src_texel: src.texel(),
-                    dir,
                     threshold,
                     _pad: 0.0,
                     dst_texel: dst.texel(),
@@ -914,10 +900,7 @@ impl Renderer {
             .enumerate()
             .map(|(i, level)| {
                 let src = if i == 0 { &rain } else { &levels[i - 1].high };
-                [
-                    bloom_pass(src, [0.0, 0.0], &level.high),
-                    bloom_pass(&level.across, [0.0, 1.0], &level.out),
-                ]
+                bloom_pass(src, &level.high)
             })
             .collect();
         fn view(v: &wgpu::TextureView) -> wgpu::BindingResource<'_> {
@@ -943,7 +926,7 @@ impl Renderer {
                 .enumerate()
                 .map(|(i, level)| wgpu::BindGroupEntry {
                     binding: 3 + i as u32,
-                    resource: view(&level.out.view),
+                    resource: view(&level.across.view),
                 }),
         );
         entries.push(wgpu::BindGroupEntry {
@@ -1302,7 +1285,7 @@ impl Renderer {
                 stamp(),
             );
         }
-        for (level, [down, along]) in self
+        for (level, down) in self
             .targets
             .levels
             .iter()
@@ -1314,13 +1297,6 @@ impl Renderer {
                 &self.down_pipeline,
                 &down.bind,
                 &[&level.high.view, &level.across.view],
-                stamp(),
-            );
-            draw(
-                &mut encoder,
-                &self.blur_pipeline,
-                &along.bind,
-                &[&level.out.view],
                 stamp(),
             );
         }
