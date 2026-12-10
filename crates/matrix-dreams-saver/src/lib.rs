@@ -599,6 +599,22 @@ define_class!(
             let _: () = unsafe { msg_send![super(self), removeFromSuperview] };
         }
 
+        #[unsafe(method(viewDidMoveToWindow))]
+        fn view_did_move_to_window(&self) {
+            // SAFETY: calling the superclass implementation.
+            let _: () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
+            // Out of every window: the host has dropped the view, perhaps
+            // without stopping or removing it. The display link holds the
+            // view (and the view the link) until stopped, so stop it here,
+            // and let the rain go: a view that stays around must not keep
+            // the shared rain alive for the next one to join.
+            if self.window().is_none() {
+                self.stop_display_link();
+                let had = self.ivars().state.borrow_mut().take().is_some();
+                tracing::info!(had_rain = had, "out of the window");
+            }
+        }
+
         #[unsafe(method(setFrameSize:))]
         fn set_frame_size(&self, size: NSSize) {
             // SAFETY: calling the superclass implementation.
@@ -703,7 +719,11 @@ define_class!(
                 unsafe { self.startAnimation() };
             }
             self.restart_if_settings_changed();
-            self.ensure_state();
+            // A view the host stopped stays without a rain (black) until it
+            // is started again, rather than building one for one draw.
+            if !self.ivars().host_stopped.get() {
+                self.ensure_state();
+            }
             let mut guard = self.ivars().state.borrow_mut();
             // Nothing new since the last draw: the host is driving the
             // drawing, so render the next frame here and now.
