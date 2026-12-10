@@ -78,6 +78,15 @@ impl Film {
                 ..preset
             },
             Look::Golden => preset.as_golden(),
+            Look::Flight3d => Preset {
+                flight: true,
+                endless: true,
+                ..preset
+            },
+            Look::Golden3d => Preset {
+                endless: true,
+                ..preset.as_golden()
+            },
             Look::Corridor => preset.as_corridor(),
             // The showcase draws other looks (`showcase::layers`); where
             // one preset is asked for, the film's rain.
@@ -116,6 +125,13 @@ pub enum Look {
     /// The flight, with the code as golden light, as Neo sees the
     /// machines in 3.
     Golden,
+    /// In 3D all the time: the flight through the field of rain without
+    /// its flat stages (`flight::endless`).
+    #[serde(rename = "3d")]
+    Flight3d,
+    /// The golden light in 3D all the time.
+    #[serde(rename = "golden-3d")]
+    Golden3d,
     /// Neo-vision (1, 2:05): an endless corridor whose walls, floor and
     /// ceiling are code, walked slowly down.
     Corridor,
@@ -124,12 +140,14 @@ pub enum Look {
 }
 
 /// The looks in dialog order.
-pub const LOOKS: [Look; 7] = [
+pub const LOOKS: [Look; 9] = [
     Look::Rain,
     Look::Operator,
     Look::Trace,
     Look::Flight,
+    Look::Flight3d,
     Look::Golden,
+    Look::Golden3d,
     Look::Corridor,
     Look::Showcase,
 ];
@@ -143,6 +161,8 @@ impl Look {
             Look::Trace => "Trace",
             Look::Flight => "Flight into 3D",
             Look::Golden => "Golden light",
+            Look::Flight3d => "3D",
+            Look::Golden3d => "Golden light 3D",
             Look::Corridor => "Neo-vision corridor",
             Look::Showcase => "Showcase",
         }
@@ -150,25 +170,31 @@ impl Look {
 }
 
 /// What the settings dialogs offer, in order (one list,
-/// "1 (1999) – Trace" and so on): each film's rain, its flight into 3D, and
+/// "1 (1999) – Trace" and so on): each film's rain, its flight into 3D and
+/// its 3D without the flat stages, and
 /// the looks a film has of its own (1's operator screens, trace program
 /// and Neo-vision corridor; 3's golden light of the Machine City). Other
 /// pairs still work from the settings file or the command line.
-pub const VARIATIONS: [(Film, Look); 13] = [
+pub const VARIATIONS: [(Film, Look); 18] = [
     // Every look in turn; its film is not used.
     (Film::One, Look::Showcase),
     (Film::One, Look::Rain),
     (Film::One, Look::Operator),
     (Film::One, Look::Trace),
     (Film::One, Look::Flight),
+    (Film::One, Look::Flight3d),
     (Film::One, Look::Corridor),
     (Film::Two, Look::Rain),
     (Film::Two, Look::Flight),
+    (Film::Two, Look::Flight3d),
     (Film::Three, Look::Rain),
     (Film::Three, Look::Flight),
+    (Film::Three, Look::Flight3d),
     (Film::Three, Look::Golden),
+    (Film::Three, Look::Golden3d),
     (Film::Four, Look::Rain),
     (Film::Four, Look::Flight),
+    (Film::Four, Look::Flight3d),
 ];
 
 /// What the settings dialogs call a variation: "1 (1999) – Trace".
@@ -372,6 +398,8 @@ pub struct Preset {
     pub depth: Option<Depth>,
     /// Fly into 3D now and then (see `flight.rs`).
     pub flight: bool,
+    /// With `flight`: in 3D all the time (`flight::endless`), never flat.
+    pub endless: bool,
     /// Draw the code as golden light (see [`Preset::as_golden`]).
     pub golden: bool,
     /// Show the corridor of code (Neo-vision) instead of the rain.
@@ -452,6 +480,7 @@ impl Preset {
             depth: None,
             trace: None,
             flight: false,
+            endless: false,
             golden: false,
             corridor: false,
             figure: true,
@@ -517,6 +546,7 @@ impl Preset {
             }),
             trace: None,
             flight: false,
+            endless: false,
             golden: false,
             corridor: false,
             figure: true,
@@ -579,6 +609,7 @@ impl Preset {
             }),
             trace: None,
             flight: false,
+            endless: false,
             golden: false,
             corridor: false,
             figure: true,
@@ -694,6 +725,16 @@ impl Preset {
 }
 
 impl Preset {
+    /// Where the flight is at `t` seconds: the flight into 3D with its flat
+    /// stages, or with `endless` the one that never lands.
+    pub fn flight_at(&self, t: f32) -> crate::flight::FlightState {
+        if self.endless {
+            crate::flight::endless(t)
+        } else {
+            crate::flight::at(t)
+        }
+    }
+
     /// The code as golden light, flying (3's Neo-vision of the machines and
     /// the Machine City: vertical streams of light, sparkles, a warm glow,
     /// white-gold cores; no readable glyphs). Colours measured on the
@@ -877,9 +918,9 @@ mod tests {
             variation_name(Film::Four, Look::Rain),
             "4 (2021) \u{2013} Default"
         );
-        // Every film has its rain and its flight; no pair twice.
+        // Every film has its rain, its flight and its 3D; no pair twice.
         for film in FILMS {
-            for look in [Look::Rain, Look::Flight] {
+            for look in [Look::Rain, Look::Flight, Look::Flight3d] {
                 assert_eq!(VARIATIONS[variation_index(film, look)], (film, look));
             }
         }

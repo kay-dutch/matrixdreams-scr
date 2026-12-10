@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::effects;
 use crate::film::Preset;
-use crate::flight;
 
 /// How often to draw (the "Frame rate" setting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -95,8 +94,8 @@ pub fn in_motion(preset: &Preset, seed: u32, t: f32) -> bool {
         return true;
     }
     if preset.flight {
-        let now = flight::at(t);
-        if now.reveal > 0.0 || flight::at(t + 0.05).travel != now.travel {
+        let now = preset.flight_at(t);
+        if now.reveal > 0.0 || preset.flight_at(t + 0.05).travel != now.travel {
             return true;
         }
     }
@@ -176,6 +175,7 @@ pub fn snap(elapsed: f64, period: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::flight;
 
     #[test]
     fn rounded_down_video_rates_are_made_exact() {

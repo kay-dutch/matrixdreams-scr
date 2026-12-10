@@ -1102,7 +1102,7 @@ impl Renderer {
                 blend,
             } => (2, tick_hz, busy_share, busy_ticks, calm_ticks, blend),
         };
-        let flight = flight::at(frame.time);
+        let flight = preset.flight_at(frame.time);
         let title = frame.title.and_then(title::at);
         let mut title_bands = [[0.0f32; 4]; title::BANDS];
         if let Some(bands) = &title {

@@ -1,6 +1,7 @@
 //! The flight: the flat rain breaks up into 3D, the camera flies forward
 //! through a field of rain columns, then comes to rest before a new wall of
-//! rain, flat again; and again.
+//! rain, flat again; and again. The 3D looks fly on for ever instead
+//! ([`endless`]): cruising from the start, no flat stage, no walls.
 //!
 //! The field is layers of column strips at growing depth, each layer the
 //! rain under a seed of its own. Every [`LAYERS_PER_CYCLE`]th layer is a
@@ -51,6 +52,9 @@ pub struct FlightState {
     pub travel: f32,
     /// How much of the field shows: 0 flat (the wall only), 1 in flight.
     pub reveal: f32,
+    /// Whether every [`LAYERS_PER_CYCLE`]th layer is a wall (the flight
+    /// into 3D); the endless flight has none.
+    pub walls: bool,
 }
 
 /// Smoothstep.
@@ -85,6 +89,30 @@ pub fn at(t: f32) -> FlightState {
         wall,
         travel,
         reveal,
+        walls: true,
+    }
+}
+
+/// Seconds the endless flight takes over one cycle's layers.
+pub fn endless_period() -> f32 {
+    LAYERS_PER_CYCLE as f32 * LAYER_GAP / cruise_speed()
+}
+
+/// The endless flight at `t` seconds (the 3D looks): at cruising speed from
+/// the start, the whole field shown, no walls. The count restarts every
+/// [`endless_period`] as the flight's does, so the numbers stay small
+/// however long it runs; the camera's position goes on smoothly across.
+pub fn endless(t: f32) -> FlightState {
+    let period = endless_period();
+    // One cycle in, so the layers nearer than the screen are there from
+    // the first frame.
+    let t = t.max(0.0) + period;
+    let cycle = (t / period).floor();
+    FlightState {
+        wall: cycle as u32 * LAYERS_PER_CYCLE,
+        travel: cruise_speed() * (t - cycle * period),
+        reveal: 1.0,
+        walls: false,
     }
 }
 
@@ -125,7 +153,10 @@ pub fn layers(seed: u32, state: FlightState) -> Vec<Layer> {
     use crate::rain::{hash, mix, unit};
     let count = VISIBLE_LAYERS as i32;
     let far = VISIBLE_LAYERS as f32 * LAYER_GAP;
-    let first = ((state.travel - 1.0 + 0.05) / LAYER_GAP).ceil().max(0.0) as i32;
+    // With walls nothing lies between the eye and the cycle's wall; the
+    // endless flight goes on into the layers counted from the cycle before.
+    let lowest = if state.walls { 0 } else { -(state.wall as i32) };
+    let first = (((state.travel - 1.0 + 0.05) / LAYER_GAP).ceil() as i32).max(lowest);
     let last = if state.reveal <= 0.0 {
         first + 1
     } else {
@@ -137,8 +168,8 @@ pub fn layers(seed: u32, state: FlightState) -> Vec<Layer> {
             if depth <= 0.05 {
                 return None;
             }
-            let n = state.wall + k as u32;
-            let wall = n.is_multiple_of(LAYERS_PER_CYCLE);
+            let n = (state.wall as i32 + k) as u32;
+            let wall = state.walls && n.is_multiple_of(LAYERS_PER_CYCLE);
             let bright = if wall { 1.0 } else { state.reveal }
                 * (1.0f32.min(1.0 / depth)
                     * ((far - depth) / (0.4 * far)).clamp(0.0, 1.0)
@@ -214,6 +245,45 @@ mod tests {
             (next.wall, next.travel, next.reveal),
             (LAYERS_PER_CYCLE, 0.0, 0.0)
         );
+    }
+
+    #[test]
+    fn the_endless_flight_never_lands_and_goes_on_smoothly() {
+        let p = endless_period();
+        // In flight from the first frame, the field full, no walls.
+        let start = endless(0.0);
+        assert_eq!((start.reveal, start.walls), (1.0, false));
+        let field = layers(7, start);
+        assert!(field.len() > 12 && field.iter().all(|l| !l.wall));
+        assert!(field[0].depth < 0.5, "layers nearer than the screen");
+        // Across the count's restart: every layer stays where it was,
+        // only a frame's travel nearer; none lost, none popping in near.
+        for k in 1..4 {
+            let t = k as f32 * p;
+            let dt = 1.0 / 30.0;
+            let before = layers(7, endless(t - dt / 2.0));
+            let after = layers(7, endless(t + dt / 2.0));
+            let step = cruise_speed() * dt;
+            for b in &before {
+                if let Some(a) = after.iter().find(|a| a.number == b.number) {
+                    assert!((b.depth - a.depth - step).abs() < 1e-3, "{b:?} -> {a:?}");
+                    assert_eq!(a.seed, b.seed);
+                } else {
+                    assert!(
+                        b.depth < 0.1 + step,
+                        "layer {} lost at {}",
+                        b.number,
+                        b.depth
+                    );
+                }
+            }
+            assert!(after.len() + 1 >= before.len());
+        }
+        // Always moving at cruising speed.
+        let a = endless(1000.0);
+        let b = endless(1000.0 + 1.0 / 30.0);
+        let pos = |s: FlightState| s.wall as f32 * LAYER_GAP + s.travel;
+        assert!(((pos(b) - pos(a)) * 30.0 - cruise_speed()).abs() < 0.01);
     }
 
     #[test]

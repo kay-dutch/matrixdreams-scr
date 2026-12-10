@@ -493,8 +493,10 @@ impl App {
         }
     }
 
-    /// Switch looks: `o` the operator's monitor (and back), `t` the trace
-    /// `r` the rain.
+    /// Switch looks: `o` the operator's monitor, `f` the flight, `d` 3D
+    /// (with the golden light, its 3D and back), `g` the golden light, `c`
+    /// the corridor, `w` the showcase (each again: back to the rain), `t`
+    /// the trace, `r` the rain.
     fn toggle_look(&mut self, key: char) {
         self.options.look = match (key, self.options.look) {
             ('o', Look::Operator) => Look::Rain,
@@ -504,6 +506,10 @@ impl App {
             ('f', _) => Look::Flight,
             ('g', Look::Golden) => Look::Rain,
             ('g', _) => Look::Golden,
+            ('d', Look::Golden) => Look::Golden3d,
+            ('d', Look::Golden3d) => Look::Golden,
+            ('d', Look::Flight3d) => Look::Rain,
+            ('d', _) => Look::Flight3d,
             ('c', Look::Corridor) => Look::Rain,
             ('c', _) => Look::Corridor,
             ('w', Look::Showcase) => Look::Rain,
@@ -973,7 +979,7 @@ impl ApplicationHandler<Tick> for App {
         if !self.exits_on_input() {
             tracing::info!(
                 windows = self.screens.len(),
-                "windows open; 1-4 pick the film, Space or n the next one, o operator monitor, t trace, f flight, g golden, c corridor, w showcase, r rain, s snapshot, Esc quits"
+                "windows open; 1-4 pick the film, Space or n the next one, o operator monitor, t trace, f flight, d 3D, g golden, c corridor, w showcase, r rain, s snapshot, Esc quits"
             );
         }
     }
@@ -1062,6 +1068,7 @@ impl ApplicationHandler<Tick> for App {
                     Key::Character(c) if c == "r" => self.toggle_look('r'),
                     Key::Character(c) if c == "f" => self.toggle_look('f'),
                     Key::Character(c) if c == "g" => self.toggle_look('g'),
+                    Key::Character(c) if c == "d" => self.toggle_look('d'),
                     Key::Character(c) if c == "c" => self.toggle_look('c'),
                     Key::Character(c) if c == "w" => self.toggle_look('w'),
                     Key::Character(c) => {

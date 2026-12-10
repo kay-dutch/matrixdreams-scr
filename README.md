@@ -31,7 +31,8 @@ phone number, then another, now and then (about every 16 minutes on the
 whole desk) interrupted by SYSTEM FAILURE; the flight, where the rain
 breaks up into 3D and the camera flies through it, across every screen,
 before coming to rest before a new wall of rain; the same flight in 3's
-golden light; and 1's Neo-vision corridor, an endless corridor of code
+golden light; both also in 3D all the time, flying on without ever
+coming to rest; and 1's Neo-vision corridor, an endless corridor of code
 walked slowly down, where now and then a woman in a red dress walks away
 ahead, far off and faint. The showcase opens with the title and then
 shows every look in turn, each raining in over the last, round and round.

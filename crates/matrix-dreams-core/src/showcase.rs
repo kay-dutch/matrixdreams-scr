@@ -35,12 +35,13 @@ pub fn clock_start(look: Look) -> f32 {
     }
 }
 
-/// The looks in order: the dialogs' list, less the showcase itself.
+/// The looks in order: the dialogs' list, less the showcase itself and the
+/// 3D looks (the flight's own 3D shows them already).
 pub fn stages() -> impl Iterator<Item = (Film, Look)> {
     VARIATIONS
         .iter()
         .copied()
-        .filter(|&(_, look)| look != Look::Showcase)
+        .filter(|&(_, look)| !matches!(look, Look::Showcase | Look::Flight3d | Look::Golden3d))
 }
 
 /// Seconds of one round through every look.
@@ -118,9 +119,13 @@ mod tests {
     #[test]
     fn every_look_once_a_round_starting_and_ending_on_the_first() {
         let stages: Vec<_> = stages().collect();
-        assert_eq!(stages.len(), VARIATIONS.len() - 1);
+        assert_eq!(stages.len(), VARIATIONS.len() - 6);
         assert_eq!(stages[0], (Film::One, Look::Rain));
-        assert!(stages.iter().all(|&(_, l)| l != Look::Showcase));
+        assert!(
+            stages
+                .iter()
+                .all(|&(_, l)| !matches!(l, Look::Showcase | Look::Flight3d | Look::Golden3d))
+        );
         // A round: each look's change, then 20 s of it.
         assert_eq!(round(), (CHANGE + LENGTH) * stages.len() as f32);
         // The start: the first look alone, on a fresh clock.

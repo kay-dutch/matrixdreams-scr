@@ -24,6 +24,12 @@ pub enum LookArg {
     Flight,
     /// The flight, with the code as golden light (3's Neo-vision).
     Golden,
+    /// In 3D all the time: the flight without its flat stages.
+    #[value(name = "3d")]
+    Flight3d,
+    /// The golden light in 3D all the time.
+    #[value(name = "golden-3d")]
+    Golden3d,
     /// Neo-vision (1): an endless corridor of code, walked slowly down.
     Corridor,
     /// Every look in turn, round and round.
@@ -38,6 +44,8 @@ impl From<LookArg> for Look {
             LookArg::Trace => Look::Trace,
             LookArg::Flight => Look::Flight,
             LookArg::Golden => Look::Golden,
+            LookArg::Flight3d => Look::Flight3d,
+            LookArg::Golden3d => Look::Golden3d,
             LookArg::Corridor => Look::Corridor,
             LookArg::Showcase => Look::Showcase,
         }
