@@ -215,9 +215,9 @@ impl Dialog {
 
 /// The dialog the state hangs on, if the window has one yet.
 unsafe fn dialog<'a>(hwnd: HWND) -> Option<&'a Dialog> {
-    // SAFETY: GWLP_USERDATA holds either 0 or the `Box<Dialog>` pointer
-    // `run` set before any control existed, and the box outlives the
-    // window.
+    // SAFETY: GWLP_USERDATA holds either 0 (the messages that come while
+    // `run` builds the window and its controls) or the `Box<Dialog>`
+    // pointer `run` sets once they exist, and clears before freeing it.
     let p = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const Dialog;
     // SAFETY: as above.  Only shared references are handed out (the one
     // field that changes, `saved`, is a `Cell`), so the nested calls
@@ -709,9 +709,14 @@ pub fn run(parent: Option<isize>) -> Result<bool> {
             }
         }
     }
-    // SAFETY: the window is destroyed, so nothing dereferences the state
-    // any more; the pointer came from `Box::into_raw` above.
-    let dialog = unsafe { Box::from_raw(dialog) };
+    // SAFETY: the window's pointer to the state is cleared first (harmless
+    // on a destroyed window; one still alive, if the loop ended another way,
+    // then finds 0), so nothing dereferences it once it is freed; the
+    // pointer came from `Box::into_raw` above.
+    let dialog = unsafe {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        Box::from_raw(dialog)
+    };
     for font in &dialog.fonts {
         // SAFETY: fonts created above and no longer selected anywhere.
         unsafe { DeleteObject(*font) };

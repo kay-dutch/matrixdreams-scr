@@ -116,6 +116,9 @@ pub struct App {
     /// Index of the screen that sets the cell size (the primary display).
     reference: usize,
     preset: Preset,
+    /// The showcase's looks' presets (with `--tune`), built once: a frame
+    /// asks for one or two of them, on every screen.
+    showcase_presets: Vec<((Film, Look), Preset)>,
     /// When the film last changed, for the fade-in.
     switched: Instant,
     started: Instant,
@@ -569,14 +572,11 @@ impl App {
                 let top = (self.options.look == Look::Showcase)
                     .then(|| showcase::layers(elapsed as f32).pop())
                     .flatten()
-                    .map(|l| {
-                        let p = preset(l.film, l.look, &self.options.settings, None).in_showcase();
-                        (p, l.time)
+                    .and_then(|l| {
+                        let p = showcase_preset(&self.showcase_presets, l.film, l.look)?;
+                        Some((p, l.time))
                     });
-                let (look_preset, look_time) = match &top {
-                    Some((p, t)) => (p, *t),
-                    None => (&self.preset, elapsed as f32),
-                };
+                let (look_preset, look_time) = top.unwrap_or((&self.preset, elapsed as f32));
                 let fps = pace::target_fps(
                     self.options.smoothness,
                     look_preset,
@@ -606,13 +606,17 @@ impl App {
         showcase::layers(base.time)
             .into_iter()
             .map(|l| {
-                let p = preset(
-                    l.film,
-                    l.look,
-                    &self.options.settings,
-                    self.options.tune.as_deref(),
-                )
-                .in_showcase();
+                let p = showcase_preset(&self.showcase_presets, l.film, l.look)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        preset(
+                            l.film,
+                            l.look,
+                            &self.options.settings,
+                            self.options.tune.as_deref(),
+                        )
+                        .in_showcase()
+                    });
                 let frame = Frame {
                     time: l.time,
                     title: l.title,
@@ -696,6 +700,39 @@ impl App {
         MOVE_THRESHOLD * scale
     }
 
+    /// The checks made once a frame (not once a screen): the time limit,
+    /// the host's preview window, the mouse. True when it is exiting.
+    fn exit_checks(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        if let Some(limit) = self.options.exit_after
+            && self.started.elapsed() >= limit
+        {
+            let fps = self.frames as f64
+                / self.screens.len().max(1) as f64
+                / self.started.elapsed().as_secs_f64();
+            tracing::info!(
+                frames = self.frames,
+                repaints = self.repaints,
+                fps = format_args!("{fps:.1}"),
+                "time is up, exiting"
+            );
+            event_loop.exit();
+            return true;
+        }
+        if let Mode::Preview(parent) = self.options.mode
+            && !present::parent_alive(parent)
+        {
+            tracing::info!("the host's preview window is gone, exiting");
+            event_loop.exit();
+            return true;
+        }
+        if self.exits_on_input() && self.mouse_moved_globally() {
+            tracing::info!("mouse moved, exiting");
+            event_loop.exit();
+            return true;
+        }
+        false
+    }
+
     fn redraw(&mut self, event_loop: &ActiveEventLoop, i: usize) {
         if self.gpu.as_ref().is_some_and(Gpu::is_lost) {
             const MAX_RECOVERIES: u32 = 3;
@@ -714,33 +751,6 @@ impl App {
                 );
                 event_loop.exit();
             }
-            return;
-        }
-        if let Some(limit) = self.options.exit_after
-            && self.started.elapsed() >= limit
-        {
-            let fps = self.frames as f64
-                / self.screens.len().max(1) as f64
-                / self.started.elapsed().as_secs_f64();
-            tracing::info!(
-                frames = self.frames,
-                repaints = self.repaints,
-                fps = format_args!("{fps:.1}"),
-                "time is up, exiting"
-            );
-            event_loop.exit();
-            return;
-        }
-        if let Mode::Preview(parent) = self.options.mode
-            && !present::parent_alive(parent)
-        {
-            tracing::info!("the host's preview window is gone, exiting");
-            event_loop.exit();
-            return;
-        }
-        if self.exits_on_input() && self.mouse_moved_globally() {
-            tracing::info!("mouse moved, exiting");
-            event_loop.exit();
             return;
         }
         if i >= self.screens.len() {
@@ -871,6 +881,14 @@ fn preset(film: Film, look: Look, settings: &Settings, tune: Option<&str>) -> Pr
     preset
 }
 
+/// The showcase's preset for `film` in `look`, from those built at start.
+fn showcase_preset(presets: &[((Film, Look), Preset)], film: Film, look: Look) -> Option<&Preset> {
+    presets
+        .iter()
+        .find(|(key, _)| *key == (film, look))
+        .map(|(_, p)| p)
+}
+
 /// A frame is due (sent by the pacing thread).
 #[derive(Debug, Clone, Copy)]
 struct Tick;
@@ -986,6 +1004,9 @@ impl ApplicationHandler<Tick> for App {
             }
             return;
         }
+        if self.exit_checks(event_loop) {
+            return;
+        }
         self.advance();
         for i in 0..self.screens.len() {
             self.redraw(event_loop, i);
@@ -1017,6 +1038,9 @@ impl ApplicationHandler<Tick> for App {
         match event {
             WindowEvent::RedrawRequested => {
                 self.repaints += 1;
+                if self.exit_checks(event_loop) {
+                    return;
+                }
                 if self.options.fixed_fps == Some(0) && i == 0 {
                     self.advance();
                 }
@@ -1197,6 +1221,12 @@ pub fn run(options: Options) -> Result<()> {
             })
             .context("starting the pacing thread")?;
     }
+    let showcase_presets = showcase::stages()
+        .map(|(film, look)| {
+            let p = preset(film, look, &options.settings, options.tune.as_deref());
+            ((film, look), p.in_showcase())
+        })
+        .collect();
     let mut app = App {
         preset: preset(
             options.film,
@@ -1204,6 +1234,7 @@ pub fn run(options: Options) -> Result<()> {
             &options.settings,
             options.tune.as_deref(),
         ),
+        showcase_presets,
         options,
         instance: matrix_dreams_gpu::instance(),
         gpu: None,

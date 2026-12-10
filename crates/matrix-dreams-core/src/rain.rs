@@ -255,6 +255,71 @@ impl FractPositive for f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The value of `const NAME: type = value;` in WGSL `source`.
+    fn wgsl_const(source: &str, name: &str) -> f64 {
+        let line = source
+            .lines()
+            .find(|l| l.trim_start().starts_with(&format!("const {name}:")))
+            .unwrap_or_else(|| panic!("no const {name} in the shader"));
+        let value = line
+            .split('=')
+            .nth(1)
+            .expect("a value")
+            .split(';')
+            .next()
+            .expect("a value");
+        value
+            .trim()
+            .trim_end_matches('u')
+            .parse()
+            .expect("a number")
+    }
+
+    /// The constants rain.wgsl and trace.wgsl repeat by hand: each must
+    /// equal its Rust original (the shaders cannot import them).
+    #[test]
+    fn the_shaders_mirror_the_constants() {
+        let rain = include_str!("../../matrix-dreams-gpu/src/shaders/rain.wgsl");
+        let trace = include_str!("../../matrix-dreams-gpu/src/shaders/trace.wgsl");
+        for (name, value) in [
+            ("SALT_COLUMN_OFFSET", salt::COLUMN_OFFSET),
+            ("SALT_COLUMN_SPEED", salt::COLUMN_SPEED),
+            ("SALT_HEAD", salt::HEAD),
+            ("SALT_GAP", salt::GAP),
+            ("SALT_GLYPH_PHASE", salt::GLYPH_PHASE),
+            ("SALT_GLYPH_START", salt::GLYPH_START),
+            ("SALT_GLYPH_PICK", salt::GLYPH_PICK),
+            ("SALT_BUSY", salt::BUSY),
+            ("SALT_GLYPH_RARE", salt::GLYPH_RARE),
+            ("TITLE_BANDS", crate::title::BANDS as u32),
+        ] {
+            assert_eq!(wgsl_const(rain, name), f64::from(value), "{name}");
+        }
+        assert_eq!(wgsl_const(rain, "LONG_AGO"), f64::from(LONG_AGO));
+        assert_eq!(
+            wgsl_const(rain, "CORRIDOR_SPEED") as f32,
+            crate::figure::EYE_SPEED,
+            "the figure walks with the corridor's eye"
+        );
+        assert_eq!(
+            wgsl_const(trace, "REVEAL_SOFT") as f32,
+            crate::trace::REVEAL_SOFT
+        );
+        // Array sizes in the uniform block.
+        let layers = format!("array<vec4<f32>, {}>", crate::flight::VISIBLE_LAYERS);
+        assert!(
+            rain.contains(&format!("layer_f: {layers}")),
+            "layer_f holds VISIBLE_LAYERS"
+        );
+        let layers_u = format!("array<vec4<u32>, {}>", crate::flight::VISIBLE_LAYERS);
+        assert!(
+            rain.contains(&format!("layer_u: {layers_u}")),
+            "layer_u holds VISIBLE_LAYERS"
+        );
+        let bands = format!("title_bands: array<vec4<f32>, {}>", crate::title::BANDS);
+        assert!(rain.contains(&bands), "title_bands holds title::BANDS");
+    }
     use crate::film::Film;
 
     fn rain(film: Film) -> Rain {

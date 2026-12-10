@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use matrix_dreams_core::effects::FREQUENCIES;
-use matrix_dreams_core::film::{Preset, VARIATIONS, variation_index, variation_name};
+use matrix_dreams_core::film::{Film, Look, Preset, VARIATIONS, variation_index, variation_name};
 use matrix_dreams_core::machine::Machine;
 use matrix_dreams_core::pace::{self, SMOOTHNESSES};
 use matrix_dreams_core::world::{Rect, World};
@@ -136,6 +136,8 @@ struct Rain {
     /// The settings this rain was started with; a change starts it again.
     settings: Settings,
     preset: Preset,
+    /// The showcase's looks' presets, built once (empty for one look).
+    showcase: Vec<((Film, Look), Preset)>,
     seed: u32,
     started: Instant,
     /// When a view last drew from it (any view): a gap longer than
@@ -160,14 +162,31 @@ impl Rain {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_nanos() as u32);
+        let showcase = if settings.look == Look::Showcase {
+            matrix_dreams_core::showcase::stages()
+                .map(|(film, look)| ((film, look), settings.preset_for(film, look).in_showcase()))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Rain {
             preset: settings.preset(),
+            showcase,
             settings,
             seed,
             started: Instant::now(),
             last_frame: Instant::now(),
             live: 0,
         }
+    }
+
+    /// The preset of one of the settings' layers: the showcase's from those
+    /// built at the start, otherwise the chosen look's.
+    fn layer_preset(&self, layer: &matrix_dreams_core::showcase::Layer) -> &Preset {
+        self.showcase
+            .iter()
+            .find(|(key, _)| *key == (layer.film, layer.look))
+            .map_or(&self.preset, |(_, p)| p)
     }
 
     /// Mark a frame drawn now; after a long gap, start again first: a new
@@ -354,13 +373,11 @@ impl State {
         // The showcase's rate follows the look on top.
         let t = rain.started.elapsed().as_secs_f32();
         let top = rain.settings.layers(t).pop();
-        let (preset, t) = match top {
-            Some(l) if rain.settings.look == matrix_dreams_core::film::Look::Showcase => {
-                (rain.settings.layer_preset(&l), l.time)
-            }
-            _ => (rain.preset.clone(), t),
+        let (preset, t) = match &top {
+            Some(l) if rain.settings.look == Look::Showcase => (rain.layer_preset(l), l.time),
+            _ => (&rain.preset, t),
         };
-        pace::target_fps(rain.settings.smoothness, &preset, rain.seed, t, constrained)
+        pace::target_fps(rain.settings.smoothness, preset, rain.seed, t, constrained)
     }
 
     /// Render the frame that will be shown `ahead` seconds from now:
@@ -401,7 +418,7 @@ impl State {
             .layers(frame.time)
             .into_iter()
             .map(|l| {
-                let preset = rain.settings.layer_preset(&l);
+                let preset = rain.layer_preset(&l).clone();
                 let frame = Frame {
                     time: l.time,
                     title: l.title,
@@ -620,7 +637,10 @@ define_class!(
             // SAFETY: calling the superclass implementation.
             let _: () = unsafe { msg_send![super(self), setFrameSize: size] };
             let pixels = self.backing_size();
-            if let Some(state) = self.ivars().state.borrow_mut().as_mut() {
+            // try_: AppKit may call in while a frame holds the state.
+            if let Ok(mut state) = self.ivars().state.try_borrow_mut()
+                && let Some(state) = state.as_mut()
+            {
                 state.resize(pixels);
             }
         }
@@ -630,7 +650,10 @@ define_class!(
             // SAFETY: calling the superclass implementation.
             let _: () = unsafe { msg_send![super(self), viewDidChangeBackingProperties] };
             let pixels = self.backing_size();
-            if let Some(state) = self.ivars().state.borrow_mut().as_mut() {
+            // try_: AppKit may call in while a frame holds the state.
+            if let Ok(mut state) = self.ivars().state.try_borrow_mut()
+                && let Some(state) = state.as_mut()
+            {
                 state.resize(pixels);
             }
         }
@@ -724,7 +747,11 @@ define_class!(
             if !self.ivars().host_stopped.get() {
                 self.ensure_state();
             }
-            let mut guard = self.ivars().state.borrow_mut();
+            // try_: a draw AppKit asks for while a frame holds the state
+            // (presenting commits a CATransaction) is skipped.
+            let Ok(mut guard) = self.ivars().state.try_borrow_mut() else {
+                return;
+            };
             // Nothing new since the last draw: the host is driving the
             // drawing, so render the next frame here and now.
             if let Some(state) = guard.as_mut()

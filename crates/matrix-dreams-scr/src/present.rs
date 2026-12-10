@@ -68,8 +68,10 @@ pub fn embed_in_parent(window: &Window, parent: isize) {
         };
         let hwnd = h.hwnd.get() as HWND;
         let parent = parent as HWND;
-        // SAFETY: both handles are valid HWNDs: ours was just created by
-        // winit, and the parent was given to us by the screensaver host.
+        // SAFETY: ours was just created by winit; the parent is the `/p`
+        // argument, normally the host's preview window. A stale or bogus
+        // handle makes these calls fail, not misbehave (Win32 checks
+        // handles), and `parent_alive` then ends the program.
         unsafe {
             let mut rect = RECT {
                 left: 0,

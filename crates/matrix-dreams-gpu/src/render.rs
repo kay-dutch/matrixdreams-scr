@@ -532,23 +532,23 @@ fn draw(
     targets: &[&wgpu::TextureView],
     stamp: Option<(&wgpu::QuerySet, u32)>,
 ) {
-    let attachments: Vec<_> = targets
-        .iter()
-        .map(|&view| {
-            Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })
+    // At most two targets (the bloom's downsample writes two): an array,
+    // no allocation per pass.
+    debug_assert!(targets.len() <= 2);
+    let attachments: [Option<wgpu::RenderPassColorAttachment>; 2] = std::array::from_fn(|k| {
+        targets.get(k).map(|&view| wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
         })
-        .collect();
+    });
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: None,
-        color_attachments: &attachments,
+        color_attachments: &attachments[..targets.len().min(2)],
         depth_stencil_attachment: None,
         timestamp_writes: stamp.map(|(query_set, pass)| wgpu::RenderPassTimestampWrites {
             query_set,

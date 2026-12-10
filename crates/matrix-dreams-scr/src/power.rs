@@ -57,17 +57,26 @@ mod windows {
         lparam: LPARAM,
     ) -> LRESULT {
         if msg == WM_POWERBROADCAST && wparam == PBT_POWERSETTINGCHANGE as usize && lparam != 0 {
+            let p = lparam as *const POWERBROADCAST_SETTING;
             // SAFETY: for PBT_POWERSETTINGCHANGE, lparam points at a
-            // POWERBROADCAST_SETTING whose data follows it.
-            let setting = unsafe { &*(lparam as *const POWERBROADCAST_SETTING) };
-            let guid = setting.PowerSetting;
+            // POWERBROADCAST_SETTING header (the setting's GUID and the
+            // data's length), its data following; the fields are read
+            // through the pointer, unaligned, before any is trusted.
+            let (guid, length) = unsafe {
+                (
+                    (&raw const (*p).PowerSetting).read_unaligned(),
+                    (&raw const (*p).DataLength).read_unaligned(),
+                )
+            };
             let display = GUID_CONSOLE_DISPLAY_STATE;
             if (guid.data1, guid.data2, guid.data3, guid.data4)
                 == (display.data1, display.data2, display.data3, display.data4)
-                && setting.DataLength >= 1
+                && length >= 1
             {
+                // SAFETY: the data is at least one byte long (checked).
+                let state = unsafe { (&raw const (*p).Data).cast::<u8>().read() };
                 // 0 off, 1 on, 2 dimmed.
-                let off = setting.Data[0] == 0;
+                let off = state == 0;
                 if OFF.swap(off, Ordering::Relaxed) != off {
                     tracing::info!(off, "displays' power changed");
                 }
