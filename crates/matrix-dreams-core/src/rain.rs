@@ -87,6 +87,22 @@ pub struct Glyph {
 /// `since` for a glyph that has held for longer than any afterglow lasts.
 pub const LONG_AGO: f32 = 1000.0;
 
+/// In 1999's synchronized changes, how many ticks back [`Rain::glyph`]
+/// looks for a cell's last change: as far as an afterglow shows (three
+/// time constants: rain.wgsl eases the ghost out between two and three,
+/// lighter than the 0.7 % tail of five and no different to see), so an
+/// old glyph's ghost fades out rather than vanishing at the next tick;
+/// with no afterglow, only the current tick.
+/// The renderer passes the same number to the shader (`crt1.z`).
+pub fn afterglow_reach(preset: &Preset) -> u32 {
+    match (preset.change, preset.crt) {
+        (Change::Synchronized { tick_hz, .. }, Some(crt)) if crt.afterglow > 0.0 => {
+            (3.0 * crt.afterglow * tick_hz).ceil() as u32
+        }
+        _ => 0,
+    }
+}
+
 /// The rain of one preset under one seed.
 #[derive(Debug, Clone)]
 pub struct Rain {
@@ -213,27 +229,70 @@ impl Rain {
             } => {
                 let tick = (t * tick_hz).floor().max(0.0) as u32;
                 let since = t - tick as f32 / tick_hz;
-                let busy_at =
-                    |k: u32| self.h(salt::BUSY, cu, ru, k / busy_ticks.max(1)) < busy_share;
+                let block_ticks = busy_ticks.max(1);
+                // Whether the cell is busy in a block of ticks.
+                let busy_in = |block: u32| self.h(salt::BUSY, cu, ru, block) < busy_share;
                 let calm = calm_ticks.max(1);
                 let lag = hash(self.seed, salt::GLYPH_PHASE, cu, ru, 0) % calm;
                 // The draw number at tick k: every tick when busy, else
-                // every `calm` ticks at the cell's own offset.
-                let draw = |k: u32| {
-                    if busy_at(k) {
+                // every `calm` ticks at the cell's own offset (`calm_draw`
+                // = (k + lag) / calm).
+                let draw = |k: u32, busy: bool, calm_draw: u32| {
+                    if busy {
                         k.wrapping_mul(2).wrapping_add(1)
                     } else {
-                        (k + lag) / calm * 2
+                        calm_draw * 2
                     }
                 };
-                let now_draw = draw(tick);
-                let before_draw = draw(tick.saturating_sub(1));
-                let (now, before) = (pick(now_draw), pick(before_draw));
-                let changed = tick > 0 && now != before;
+                // The last visible change (a new draw may pick the same
+                // glyph): at this tick, or as far back as an afterglow
+                // still shows (`afterglow_reach`). Stepping back counts
+                // the block and the calm draw down instead of dividing,
+                // hashes busy-or-calm once a block and a glyph only where
+                // the draw changes: a calm cell's step is a few additions.
+                let reach = afterglow_reach(p);
+                let (mut block, mut in_block) = (tick / block_ticks, tick % block_ticks);
+                let (mut calm_draw, mut in_calm) = ((tick + lag) / calm, (tick + lag) % calm);
+                let mut busy = busy_in(block);
+                let now_draw = draw(tick, busy, calm_draw);
+                let now = pick(now_draw);
+                let mut at = tick;
+                let mut later_draw = now_draw;
+                let mut before = now;
+                while at > 0 {
+                    let k = at - 1;
+                    if in_block == 0 {
+                        block -= 1;
+                        in_block = block_ticks - 1;
+                        busy = busy_in(block);
+                    } else {
+                        in_block -= 1;
+                    }
+                    if in_calm == 0 {
+                        calm_draw -= 1;
+                        in_calm = calm - 1;
+                    } else {
+                        in_calm -= 1;
+                    }
+                    let d = draw(k, busy, calm_draw);
+                    let g = if d == later_draw { now } else { pick(d) };
+                    if g != now || tick - at >= reach {
+                        before = g;
+                        break;
+                    }
+                    at -= 1;
+                    later_draw = d;
+                }
+                let changed = at > 0 && now != before;
+                let since = since + (tick - at) as f32 / tick_hz;
                 Glyph {
                     now,
                     before,
-                    blend: if changed && since < blend { 0.5 } else { 0.0 },
+                    blend: if changed && at == tick && since < blend {
+                        0.5
+                    } else {
+                        0.0
+                    },
                     since: if changed { since } else { LONG_AGO },
                 }
             }
@@ -255,6 +314,46 @@ impl FractPositive for f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_changed_glyphs_ghost_fades_on_past_the_next_tick() {
+        use crate::film::{Film, Look};
+        let operator = Film::One.preset_in(Look::Operator);
+        let Change::Synchronized { tick_hz, .. } = operator.change else {
+            panic!("1999 changes on ticks");
+        };
+        let tick = 1.0 / tick_hz;
+        let tau = operator.crt.expect("a CRT").afterglow;
+        let plain = Rain::new(Film::One.preset(), 7);
+        let rain = Rain::new(operator, 7);
+        let mut seen = 0;
+        for c in 0..120 {
+            for r in 0..40 {
+                for k in 20..60u32 {
+                    // Just before tick k + 1, and just after it.
+                    let t0 = (k as f32 + 0.98) * tick;
+                    let t1 = (k as f32 + 1.02) * tick;
+                    let (a, b) = (rain.glyph(c, r, t0), rain.glyph(c, r, t1));
+                    // Changed at tick k, not at k + 1: the ghost carries on.
+                    if a.since < tick && a.now == b.now {
+                        seen += 1;
+                        assert_eq!(b.before, a.before, "{c},{r} at {k}");
+                        assert!(
+                            (b.since - a.since - 0.04 * tick).abs() < 1e-3,
+                            "{a:?} -> {b:?}"
+                        );
+                        // Without an afterglow nothing is looked up: as before.
+                        assert_eq!(plain.glyph(c, r, t1).since, LONG_AGO);
+                    }
+                    // Never looked back further than the afterglow's reach.
+                    let reach = afterglow_reach(&rain.preset) as f32 * tick;
+                    assert!(b.since == LONG_AGO || b.since < reach + tick, "{b:?}");
+                    assert!(reach >= 3.0 * tau);
+                }
+            }
+        }
+        assert!(seen > 20, "only {seen} changes seen");
+    }
 
     /// The value of `const NAME: type = value;` in WGSL `source`.
     fn wgsl_const(source: &str, name: &str) -> f64 {

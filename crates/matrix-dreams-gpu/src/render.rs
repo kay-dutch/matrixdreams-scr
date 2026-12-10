@@ -1209,9 +1209,10 @@ impl Renderer {
             crt0: preset
                 .crt
                 .map_or([0.0; 4], |c| [c.grille, c.grille_depth, c.soft, c.ghost]),
-            crt1: preset
-                .crt
-                .map_or([0.0; 4], |c| [c.ghost_offset, c.afterglow, 0.0, 0.0]),
+            crt1: preset.crt.map_or([0.0; 4], |c| {
+                let reach = matrix_dreams_core::rain::afterglow_reach(preset) as f32;
+                [c.ghost_offset, c.afterglow, reach, 0.0]
+            }),
             glyph_common: preset.glyph_common,
             glyph_rare: preset.glyph_rare,
             depth_scale: preset.depth.map_or(0.0, |d| d.scale),

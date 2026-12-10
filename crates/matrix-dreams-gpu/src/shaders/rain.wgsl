@@ -30,7 +30,7 @@ struct Rain {
     fade: f32,
     stroke: f32,             // edge offset in atlas pixels (+ = thinner)
     crt0: vec4<f32>,         // CRT: grille stripes per cell, grille depth, - (soft is in composite), ghost
-    crt1: vec4<f32>,         // CRT: ghost offset, afterglow tau (s), -, -
+    crt1: vec4<f32>,         // CRT: ghost offset, afterglow tau (s), afterglow reach (ticks, `afterglow_reach`), -
     glyph_common: u32,       // the common glyphs: the first n of the atlas
     glyph_rare: f32,         // share of picks over the whole set
     depth_scale: f32,        // depth layer: cell size relative to the main one (0 = none)
@@ -165,12 +165,17 @@ fn pick(c: u32, r: u32, n: u32) -> u32 {
     return hash(SALT_GLYPH_PICK, c, r, n) % range;
 }
 
-fn sync_draw(c: u32, r: u32, k: u32, lag: u32) -> u32 {
-    let busy = unit(hash(SALT_BUSY, c, r, k / max(u.busy_ticks, 1u))) < u.busy_share;
+// Whether cell (c, r) is busy in a block of ticks.
+fn sync_busy(c: u32, r: u32, block: u32) -> bool {
+    return unit(hash(SALT_BUSY, c, r, block)) < u.busy_share;
+}
+
+// The draw number at tick k (`calm_draw` = (k + lag) / calm).
+fn sync_draw(k: u32, busy: bool, calm_draw: u32) -> u32 {
     if (busy) {
         return k * 2u + 1u;
     }
-    return (k + lag) / max(u.calm_ticks, 1u) * 2u;
+    return calm_draw * 2u;
 }
 
 fn glyph(c: i32, r: i32, t: f32) -> Glyph {
@@ -180,10 +185,55 @@ fn glyph(c: i32, r: i32, t: f32) -> Glyph {
         let tick = u32(max(floor(t * u.rate), 0.0));
         let since = t - f32(tick) / u.rate;
         let lag = hash(SALT_GLYPH_PHASE, cu, ru, 0u) % max(u.calm_ticks, 1u);
-        let now = pick(cu, ru, sync_draw(cu, ru, tick, lag));
-        let before = pick(cu, ru, sync_draw(cu, ru, select(tick - 1u, 0u, tick == 0u), lag));
-        let changed = tick > 0u && now != before;
-        return Glyph(now, before, select(0.0, 0.5, changed && since < u.blend), select(LONG_AGO, since, changed));
+        // The last visible change (a new draw may pick the same glyph):
+        // at this tick, or as far back as an afterglow still shows
+        // (`afterglow_reach`, passed in `crt1.z`). Stepping back counts the
+        // block and the calm draw down instead of dividing, hashes
+        // busy-or-calm once a block and a glyph only where the draw
+        // changes: a calm cell's step is a few additions.
+        let reach = u32(u.crt1.z);
+        let block_ticks = max(u.busy_ticks, 1u);
+        let calm = max(u.calm_ticks, 1u);
+        var block = tick / block_ticks;
+        var in_block = tick % block_ticks;
+        var calm_draw = (tick + lag) / calm;
+        var in_calm = (tick + lag) % calm;
+        var busy = sync_busy(cu, ru, block);
+        let now_draw = sync_draw(tick, busy, calm_draw);
+        let now = pick(cu, ru, now_draw);
+        var at = tick;
+        var later_draw = now_draw;
+        var before = now;
+        while (at > 0u) {
+            let k = at - 1u;
+            if (in_block == 0u) {
+                block -= 1u;
+                in_block = block_ticks - 1u;
+                busy = sync_busy(cu, ru, block);
+            } else {
+                in_block -= 1u;
+            }
+            if (in_calm == 0u) {
+                calm_draw -= 1u;
+                in_calm = calm - 1u;
+            } else {
+                in_calm -= 1u;
+            }
+            let d = sync_draw(k, busy, calm_draw);
+            var g = now;
+            if (d != later_draw) {
+                g = pick(cu, ru, d);
+            }
+            if (g != now || tick - at >= reach) {
+                before = g;
+                break;
+            }
+            at -= 1u;
+            later_draw = d;
+        }
+        let changed = at > 0u && now != before;
+        let since_change = since + f32(tick - at) / u.rate;
+        return Glyph(now, before, select(0.0, 0.5, changed && at == tick && since_change < u.blend), select(LONG_AGO, since_change, changed));
     }
     let x = t * u.rate + unit(hash(SALT_GLYPH_PHASE, cu, ru, 0u));
     let n = u32(floor(x));
@@ -354,10 +404,12 @@ fn shade_lit(c: i32, r: i32, uv: vec2<f32>, t: f32, px_range: f32, fx: vec2<f32>
         return vec2<f32>(lit.brightness * max(0.45 * cover, filament), 0.0);
     }
     let tau = u.crt1.y;
-    if (tau > 0.0 && g.since < 5.0 * tau) {
+    if (tau > 0.0 && g.since < 3.0 * tau) {
         // Afterglow of the glyph that was here: it fades instead of
-        // vanishing when the cell changes.
-        cover = max(cover, coverage(g.before, uv, px_range) * exp(-g.since / tau));
+        // vanishing when the cell changes, eased out between two and three
+        // time constants (`afterglow_reach`).
+        let k = exp(-g.since / tau) * (1.0 - smoothstep(2.0 * tau, 3.0 * tau, g.since));
+        cover = max(cover, coverage(g.before, uv, px_range) * k);
     }
     if (u.crt0.w > 0.0) {
         // A CRT's sideways ghost: the glyph again, fainter, to the right.
