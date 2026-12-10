@@ -20,10 +20,10 @@ The four films' rain, numbered as the project numbers them:
 
 | | |
 |---|---|
-| **1** | The Matrix (1999): taller glyphs, one flat green, few white heads, glyphs that switch together |
-| **2** | The Matrix Reloaded (2003): the rain people remember, the default |
-| **3** | The Matrix Revolutions (2003): as 2 |
-| **4** | The Matrix Resurrections (2021): Andrew Glass's 135 glyphs, a cooler green |
+| **1** | The 1st movie (1999): taller glyphs, one flat green, few white heads, glyphs that switch together |
+| **2** | The 2nd movie (2003): the rain people remember, the default |
+| **3** | The 3rd movie (2003): as 2 |
+| **4** | The 4th movie (2021): Andrew Glass's 135 glyphs, a cooler green |
 
 Looks: the rain itself; the rain on an operator's CRT monitor (grille,
 soft focus, afterglow); 1's trace program, where every screen traces a
