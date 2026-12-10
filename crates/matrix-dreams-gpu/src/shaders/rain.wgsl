@@ -343,17 +343,20 @@ fn effect(p: vec2<f32>) -> vec3<f32> {
     }
     if (kind == 2u) {
         // Thunder: a few flashes, the brightest at the top of the desk,
-        // travelling sideways from the strike at 3000 points a second.
-        let a = age - abs(p.x - origin.x) / 3000.0;
+        // travelling sideways from the strike. It all runs on a clock at
+        // a quarter speed (`slow`): long, rolling flashes, far apart, 750
+        // points a second sideways.
+        let slow = 0.25 * age;
+        let a = slow - abs(p.x - origin.x) / 3000.0;
         var flash = 0.0;
         if (a > 0.0) {
             flash = exp(-a / 0.12) + 0.6 * exp(-max(a - 0.3, 0.0) / 0.1) * step(0.3, a)
                 + 0.8 * exp(-max(a - 0.75, 0.0) / 0.15) * step(0.75, a);
         }
         // Whatever is still flashing on a wide desk's far screens fades
-        // out by the end (`effects.rs`: thunder lasts 2.5 s) rather than
-        // snapping off.
-        flash *= 1.0 - smoothstep(2.1, 2.5, age);
+        // out by the end (`effects.rs`: thunder lasts 10 s, 2.5 on the
+        // slow clock) rather than snapping off.
+        flash *= 1.0 - smoothstep(2.1, 2.5, slow);
         let top = clamp((p.y - u.fx1.w) / max(u.fx2.x, 1.0), 0.0, 1.0);
         let weight = (1.0 - top) * (1.0 - top);
         return vec3<f32>(1.0 + 3.0 * flash * weight, 0.12 * flash * weight, 0.0);
