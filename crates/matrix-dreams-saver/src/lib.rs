@@ -1088,6 +1088,9 @@ struct SheetIvars {
     smoothness: Retained<NSPopUpButton>,
     /// One per screen, left to right.
     screens: Vec<Retained<NSButton>>,
+    /// "Tick at least one screen.", under the boxes, shown when Save
+    /// finds none ticked.
+    notice: Retained<NSTextField>,
     /// The panel the controls moved to when System Settings did not show
     /// the sheet (see `SettingsSheet::check_shown`).
     panel: RefCell<Option<Retained<NSPanel>>>,
@@ -1107,6 +1110,20 @@ define_class!(
     impl SettingsSheet {
         #[unsafe(method(save:))]
         fn save(&self, _sender: Option<&AnyObject>) {
+            // The screen boxes tick and untick freely, in any order:
+            // springing the last one back on stopped going from "1 only"
+            // to "2 only" (2 had to be ticked first, and nothing said so).
+            // Save asks for one instead.
+            if !self
+                .ivars()
+                .screens
+                .iter()
+                .any(|b| b.state() == NSControlStateValueOn)
+            {
+                tracing::info!("no screen ticked; not saving");
+                self.ivars().notice.setHidden(false);
+                return;
+            }
             self.write_settings();
             self.close();
         }
@@ -1145,7 +1162,7 @@ define_class!(
 
         #[unsafe(method(screenToggled:))]
         fn screen_toggled(&self, _sender: Option<&AnyObject>) {
-            self.keep_one_screen();
+            self.ivars().notice.setHidden(true);
         }
 
         #[unsafe(method(patreon:))]
@@ -1319,6 +1336,19 @@ impl SettingsSheet {
             })
             .collect();
 
+        // Below the boxes, hidden until Save finds none ticked.
+        let rows = screens.len().div_ceil(4).max(1) as f64;
+        let notice =
+            NSTextField::labelWithString(&NSString::from_str("Tick at least one screen."), mtm);
+        notice.setFont(Some(&NSFont::systemFontOfSize(11.0)));
+        notice.setTextColor(Some(&NSColor::systemRedColor()));
+        notice.setFrame(NSRect::new(
+            NSPoint::new(162.0, y - rows * 24.0 + 2.0),
+            NSSize::new(260.0, 18.0),
+        ));
+        notice.setHidden(true);
+        content.addSubview(&notice);
+
         let this = Self::alloc(mtm).set_ivars(SheetIvars {
             window,
             variation,
@@ -1326,6 +1356,7 @@ impl SettingsSheet {
             frequency,
             smoothness,
             screens,
+            notice,
             panel: RefCell::new(None),
         });
         // SAFETY: NSObject's plain init.
@@ -1450,16 +1481,6 @@ impl SettingsSheet {
         iv.effects.setEnabled(has);
         iv.frequency
             .setEnabled(has && iv.effects.state() == NSControlStateValueOn);
-    }
-
-    /// Every screen off is not allowed: the first comes back on.
-    fn keep_one_screen(&self) {
-        let screens = &self.ivars().screens;
-        if !screens.iter().any(|b| b.state() == NSControlStateValueOn)
-            && let Some(first) = screens.first()
-        {
-            first.setState(NSControlStateValueOn);
-        }
     }
 
     /// If this sheet is still up, save what it shows and close it, giving

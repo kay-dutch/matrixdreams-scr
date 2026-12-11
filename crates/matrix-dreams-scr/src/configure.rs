@@ -29,12 +29,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
     CreateWindowExW, DC_HASDEFID, DM_GETDEFID, DefWindowProcW, DestroyWindow, DispatchMessageW,
     GWLP_USERDATA, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HMENU, IDC_ARROW, IDC_HAND,
-    IDCANCEL, IDOK, IsDialogMessageW, LoadCursorW, MB_ICONERROR, MB_OK, MONITORINFOF_PRIMARY, MSG,
-    MessageBoxW, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, STN_CLICKED,
-    SW_SHOWNORMAL, SendMessageW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_SETCURSOR, WM_SETFONT, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME,
-    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    IDCANCEL, IDOK, IsDialogMessageW, LoadCursorW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK,
+    MONITORINFOF_PRIMARY, MSG, MessageBoxW, PostQuitMessage, RegisterClassW, SM_CXSCREEN,
+    SM_CYSCREEN, STN_CLICKED, SW_SHOWNORMAL, SendMessageW, SetCursor, SetForegroundWindow,
+    SetWindowLongPtrW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+    WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_SETCURSOR, WM_SETFONT, WNDCLASSW, WS_CAPTION,
+    WS_CHILD, WS_EX_DLGMODALFRAME, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 /// Static-control styles (`winuser.h`; windows-sys keeps them in a
@@ -201,16 +201,6 @@ impl Dialog {
             .map(|&c| unsafe { SendMessageW(c, BM_GETCHECK, 0, 0) } as usize == CHECKED)
             .collect()
     }
-
-    /// Every screen off is not allowed: the first comes back on.
-    fn keep_one_screen(&self) {
-        if !self.screens_on().iter().any(|&on| on)
-            && let Some(&first) = self.screens.first()
-        {
-            // SAFETY: a live checkbox of this dialog.
-            unsafe { SendMessageW(first, BM_SETCHECK, CHECKED, 0) };
-        }
-    }
 }
 
 /// The dialog the state hangs on, if the window has one yet.
@@ -236,13 +226,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let id = (wparam & 0xffff) as u16;
             let code = (wparam >> 16) as u16;
             match (id, code) {
-                (id, c)
-                    if (ID_SCREEN..ID_SCREEN + 100).contains(&id) && u32::from(c) == BN_CLICKED =>
-                {
-                    if let Some(d) = state {
-                        d.keep_one_screen();
-                    }
-                }
                 (ID_VARIATION, c) if u32::from(c) == CBN_SELCHANGE => {
                     if let Some(d) = state {
                         d.update_effects();
@@ -265,6 +248,28 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                             std::ptr::null(),
                             std::ptr::null(),
                             SW_SHOWNORMAL,
+                        );
+                    }
+                }
+                // The screen boxes tick and untick freely, in any order:
+                // springing the last one back on stopped going from "1
+                // only" to "2 only" (2 had to be ticked first, and nothing
+                // said so). Save asks for one instead.
+                (id, _)
+                    if i32::from(id) == IDOK
+                        && state.is_some_and(|d| {
+                            !d.screens.is_empty() && !d.screens_on().iter().any(|&on| on)
+                        }) =>
+                {
+                    tracing::info!("no screen ticked; not saving");
+                    let (text, title) = (wide("Tick at least one screen."), wide("Matrix Dreams"));
+                    // SAFETY: NUL-terminated strings.
+                    unsafe {
+                        MessageBoxW(
+                            hwnd,
+                            text.as_ptr(),
+                            title.as_ptr(),
+                            MB_OK | MB_ICONINFORMATION,
                         );
                     }
                 }
