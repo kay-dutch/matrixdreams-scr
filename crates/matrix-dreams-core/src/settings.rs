@@ -188,6 +188,20 @@ impl Settings {
         self.monitors.get(index).copied().unwrap_or(true)
     }
 
+    /// Which of `connected` screens (left to right) run it: as ticked, but
+    /// if none of them is (the ticked ones are not connected now, say the
+    /// laptop without its monitors), the first does, as Save does with
+    /// none ticked.
+    pub fn screens_on(&self, connected: usize) -> Vec<bool> {
+        let mut on: Vec<bool> = (0..connected).map(|i| self.monitor_on(i)).collect();
+        if !on.iter().any(|&o| o)
+            && let Some(first) = on.first_mut()
+        {
+            *first = true;
+        }
+        on
+    }
+
     /// Encode as TOML, with a comment explaining the keys (for editing
     /// the file by hand where there is no dialog).
     pub fn to_toml(&self) -> Result<String, toml::ser::Error> {
@@ -265,6 +279,46 @@ mod tests {
         assert!(!s.effects && s.effect_frequency == Frequency::Often);
         assert!(!s.preset().effects);
         assert_eq!(Settings::parse("").unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn a_ticked_screen_not_connected_leaves_the_first_running() {
+        let s = Settings {
+            monitors: vec![false, true, true],
+            ..Settings::default()
+        };
+        // All three connected: as ticked.
+        assert_eq!(s.screens_on(3), vec![false, true, true]);
+        // Only the first connected: it runs rather than nothing.
+        assert_eq!(s.screens_on(1), vec![true]);
+        // More connected than the list: the new ones are on.
+        assert_eq!(s.screens_on(4), vec![false, true, true, true]);
+        assert!(s.screens_on(0).is_empty());
+    }
+
+    #[test]
+    fn saving_with_every_screen_off_saves_the_first_on() {
+        // The dialogs let any screen be ticked or unticked, then save: with
+        // none ticked, the first is saved on, the others as they were.
+        let off = Settings {
+            monitors: vec![false, false, false],
+            ..Settings::default()
+        };
+        assert_eq!(off.clone().normalized().monitors, vec![true, false, false]);
+        let some = Settings {
+            monitors: vec![false, true, false],
+            ..Settings::default()
+        };
+        assert_eq!(some.clone().normalized().monitors, vec![false, true, false]);
+        let dir =
+            std::env::temp_dir().join(format!("matrix-dreams-settings-off-{}", std::process::id()));
+        let path = dir.join("settings.toml");
+        off.save_to(&path).unwrap();
+        assert_eq!(
+            Settings::load_from(&path).monitors,
+            vec![true, false, false]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
