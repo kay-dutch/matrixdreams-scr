@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/matrix-dreams-core", "crates/matrix-dreams-gpu", "crates/matrix-dreams-scr", "crates/matrix-dreams-saver"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/kay-dutch/matrixdreams-scr"
