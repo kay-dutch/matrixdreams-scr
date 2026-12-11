@@ -92,10 +92,12 @@ fn placement(view: &NSView, mtm: MainThreadMarker) -> Option<(World, usize)> {
     let screen = view.window().and_then(|w| w.screen())?;
     let origin = screen.frame().origin;
     let settings = Settings::load();
-    let screens: Vec<Retained<NSScreen>> = screens_left_to_right(mtm)
+    let all = screens_left_to_right(mtm);
+    let on = settings.screens_on(all.len());
+    let screens: Vec<Retained<NSScreen>> = all
         .into_iter()
         .enumerate()
-        .filter(|(i, _)| settings.monitor_on(*i))
+        .filter(|(i, _)| on[*i])
         .map(|(_, s)| s)
         .collect();
     let mine = screens.iter().position(|s| s.frame().origin == origin)?;

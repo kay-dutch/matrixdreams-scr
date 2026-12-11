@@ -55,6 +55,23 @@ impl Default for Settings {
     }
 }
 
+/// Which of `connected` screens (left to right) run it, for a `monitors`
+/// list as in [`Settings::monitors`]: as ticked (screens past the list's
+/// end on), but if none of them is (the ticked ones are not connected now,
+/// say the laptop without its monitors), the first does, as Save does with
+/// none ticked.
+pub fn screens_on(monitors: &[bool], connected: usize) -> Vec<bool> {
+    let mut on: Vec<bool> = (0..connected)
+        .map(|i| monitors.get(i).copied().unwrap_or(true))
+        .collect();
+    if !on.iter().any(|&o| o)
+        && let Some(first) = on.first_mut()
+    {
+        *first = true;
+    }
+    on
+}
+
 /// Why settings could not be saved.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -188,18 +205,10 @@ impl Settings {
         self.monitors.get(index).copied().unwrap_or(true)
     }
 
-    /// Which of `connected` screens (left to right) run it: as ticked, but
-    /// if none of them is (the ticked ones are not connected now, say the
-    /// laptop without its monitors), the first does, as Save does with
-    /// none ticked.
+    /// Which of `connected` screens (left to right) run it: see
+    /// [`screens_on`].
     pub fn screens_on(&self, connected: usize) -> Vec<bool> {
-        let mut on: Vec<bool> = (0..connected).map(|i| self.monitor_on(i)).collect();
-        if !on.iter().any(|&o| o)
-            && let Some(first) = on.first_mut()
-        {
-            *first = true;
-        }
-        on
+        screens_on(&self.monitors, connected)
     }
 
     /// Encode as TOML, with a comment explaining the keys (for editing

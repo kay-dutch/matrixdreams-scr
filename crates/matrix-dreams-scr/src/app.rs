@@ -62,13 +62,6 @@ pub struct Options {
     pub monitors: Vec<bool>,
 }
 
-impl Options {
-    /// Whether screen `index` (left to right) is switched on.
-    fn monitor_on(&self, index: usize) -> bool {
-        self.monitors.get(index).copied().unwrap_or(true)
-    }
-}
-
 /// Where a window's screen sits in the world.
 #[derive(Debug, Clone, Copy)]
 enum Place {
@@ -246,10 +239,14 @@ impl App {
                 }
                 let primary = event_loop.primary_monitor().map(|p| p.position());
                 let mut reference = 0;
+                let on = matrix_dreams_core::settings::screens_on(
+                    &self.options.monitors,
+                    monitors.len(),
+                );
                 let plan: Vec<_> = monitors
                     .iter()
                     .enumerate()
-                    .filter(|(i, _)| self.options.monitor_on(*i))
+                    .filter(|(i, _)| on[*i])
                     .enumerate()
                     .map(|(k, (_, m))| {
                         if Some(m.position()) == primary {
@@ -289,8 +286,9 @@ impl App {
             }
             Mode::Test(n) => {
                 let (w, h) = TILE;
+                let on = matrix_dreams_core::settings::screens_on(&self.options.monitors, *n);
                 let plan = (0..*n)
-                    .filter(|i| self.options.monitor_on(*i))
+                    .filter(|i| on[*i])
                     .map(|i| {
                         let attrs = Window::default_attributes()
                             .with_visible(false)
