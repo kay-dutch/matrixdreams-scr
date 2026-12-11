@@ -157,6 +157,7 @@ fn bench(cli: &Cli, settings: &Settings, frames: u32) -> Result<()> {
         screens: 1,
         eye: world.eye().0,
         z0: world.eye().1,
+        main: world.main_centre(),
         title: None,
         desk: [rect.x, rect.y, rect.w, rect.h],
     };
@@ -217,6 +218,7 @@ fn dump(cli: &Cli, settings: &Settings, path: &std::path::Path) -> Result<()> {
             screens: world.screens.len() as u32,
             eye: world.eye().0,
             z0: world.eye().1,
+            main: world.main_centre(),
             title: None,
             desk: {
                 let b = world.bounds();
@@ -356,6 +358,7 @@ fn record(cli: &Cli, settings: &Settings, path: &std::path::Path) -> Result<()> 
                 screens: world.screens.len() as u32,
                 eye: world.eye().0,
                 z0: world.eye().1,
+                main: world.main_centre(),
                 title: None,
                 desk: [bounds.x, bounds.y, bounds.w, bounds.h],
             };

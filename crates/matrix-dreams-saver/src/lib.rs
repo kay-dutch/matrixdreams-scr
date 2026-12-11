@@ -406,6 +406,7 @@ impl State {
             screens: self.world.screens.len() as u32,
             eye: self.world.eye().0,
             z0: self.world.eye().1,
+            main: self.world.main_centre(),
             title: None,
             desk: {
                 let b = self.world.bounds();

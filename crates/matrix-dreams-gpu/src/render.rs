@@ -71,6 +71,9 @@ pub struct Frame {
     /// Seconds into the showcase's title, while it shows (see
     /// `matrix_dreams_core::title`).
     pub title: Option<f32>,
+    /// The main screen's centre, in world points (`World::main_centre`):
+    /// where the title stands and flies from.
+    pub main: [f64; 2],
 }
 
 /// The rain pass's uniforms (see `shaders/rain.wgsl`).
@@ -120,6 +123,7 @@ struct RainUniform {
     /// height over its width, its padding as a share of its height, the
     /// title's width in z0.
     title0: [f32; 4],
+    title1: [f32; 4],
     /// The title's bands, top first: depth (z0), offset x, y (z0), alpha.
     title_bands: [[f32; 4]; title::BANDS],
     /// The slowest column's share of `fall_speed`, -, -, -.
@@ -1275,6 +1279,7 @@ impl Renderer {
                 TITLE_PAD / self.shared.title_atlas.height.max(1) as f32,
                 title::WIDTH,
             ],
+            title1: [frame.main[0] as f32, frame.main[1] as f32, 0.0, 0.0],
             title_bands,
             speed: [preset.speed_min, 0.0, 0.0, 0.0],
             layer_f,

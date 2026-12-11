@@ -112,6 +112,18 @@ impl World {
         ([x, y], z0)
     }
 
+    /// The centre of the main (reference) screen, in points: where the
+    /// showcase's title stands, in front of whoever sits at it (the
+    /// desktop's centre can be the gap between two screens).
+    pub fn main_centre(&self) -> [f64; 2] {
+        let (x, y) = self
+            .screens
+            .get(self.reference)
+            .or_else(|| self.screens.first())
+            .map_or_else(|| self.bounds().center(), |s| s.center());
+        [x, y]
+    }
+
     /// The bounding box of all screens.
     pub fn bounds(&self) -> Rect {
         self.screens

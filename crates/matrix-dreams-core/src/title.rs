@@ -6,8 +6,9 @@
 //! out of sight, leaving the rain. Plain motion, nothing wavering.
 //!
 //! A pure function of the time, like the rest; depths and offsets are in
-//! units of `z0` (see `flight.rs`), the title centred on the desk, so on
-//! several screens it grows across all of them as it comes.
+//! units of `z0` (see `flight.rs`), the title centred on the main screen
+//! (where its viewer sits; the desktop's centre can be the gap between two
+//! screens), growing across the others as it comes.
 
 /// Horizontal bands the title is cut into.
 pub const BANDS: usize = 4;

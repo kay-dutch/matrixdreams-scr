@@ -44,6 +44,7 @@ struct Rain {
     fig0: vec4<f32>,         // corridor figure: depth (z0), x (z0), walk phase, turn (0..1)
     fig1: vec4<f32>,         // corridor figure: alpha (0 = none), height (z0), hand on hip (0..1), atlas frame + 1 (0 = drawn)
     title0: vec4<f32>,       // title: shown (1/0), image height / width, padding / height, width (z0)
+    title1: vec4<f32>,       // title: its centre and eye, the main screen's centre (world points), -, -
     title_bands: array<vec4<f32>, 4>, // title bands, top first: depth (z0), offset x, y (z0), alpha
     speed: vec4<f32>,        // the slowest column's share of fall_speed, -, -, -
     // The flight's layers this frame (flight.rs `layers`), nearest first:
@@ -785,7 +786,10 @@ const TITLE_THICK: f32 = 0.035;
 // The title at `world`: (light, glow, how much it covers).
 fn title(world: vec2<f32>) -> vec3<f32> {
     let z0 = u.flight0.z;
-    let eye = u.flight0.xy;
+    // The main screen's centre, not the desktop's (on two screens that is
+    // the gap between them): the title stands and flies there, before
+    // whoever sits at the main screen.
+    let eye = u.title1.xy;
     let width = u.title0.w * z0;
     let height = width * u.title0.y;
     let pad = u.title0.z;

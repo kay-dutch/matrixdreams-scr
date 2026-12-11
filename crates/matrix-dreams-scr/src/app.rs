@@ -642,6 +642,7 @@ impl App {
             screens: world.screens.len() as u32,
             eye: world.eye().0,
             z0: world.eye().1,
+            main: world.main_centre(),
             title: None,
             desk: {
                 let b = world.bounds();
