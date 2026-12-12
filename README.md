@@ -53,6 +53,8 @@ The showcase opens with the title, then cycles through every look in turn, each 
 
 Designed to be light on the machine. Matrix Dreams runs at idle process priority, renders at 30 FPS by default, and stops drawing when displays are off or every window is covered.
 
+<img src="docs/infographic.jpg" alt="Light on the machine: idle process priority, 30 fps by default, and no drawing while the displays are off or every window is covered" width="820">
+
 ## Installing
 
 Download the latest release from the
@@ -117,8 +119,8 @@ machine, and faster than real time on most.
 The glyph atlases are Rezmason's (https://github.com/Rezmason/matrix,
 MIT), whose careful study of the films this project builds on. See NOTICE.
 
-[badge-licence]: https://img.shields.io/github/license/kay-dutch/matrixdreams-scr?style=for-the-badge&color=3CC244
+[badge-licence]: https://img.shields.io/github/license/kay-dutch/matrixdreams-scr?style=for-the-badge&color=9BF8AC
 [badge-rust]: https://img.shields.io/badge/Rust-%23000000.svg?style=for-the-badge&logo=rust&logoColor=white
-[badge-release]: https://img.shields.io/github/v/release/kay-dutch/matrixdreams-scr?style=for-the-badge&color=3CC244&label=release
+[badge-release]: https://img.shields.io/github/v/release/kay-dutch/matrixdreams-scr?style=for-the-badge&color=9BF8AC&label=release
 [badge-ci]: https://img.shields.io/github/actions/workflow/status/kay-dutch/matrixdreams-scr/release.yml?style=for-the-badge&label=build
-[badge-platforms]: https://img.shields.io/badge/macOS%20%7C%20Windows-screen%20saver-3CC244?style=for-the-badge
+[badge-platforms]: https://img.shields.io/badge/macOS%20%7C%20Windows-screen%20saver-9BF8AC?style=for-the-badge
