@@ -1288,6 +1288,9 @@ impl SettingsSheet {
             .iter()
             .position(|s| s.frame().origin.x == 0.0 && s.frame().origin.y == 0.0)
             .unwrap_or(0);
+        // Each box after the last by its own width: "1 (main)" at a fixed
+        // spacing overlapped box 2.
+        let mut next_x = 160.0;
         let screens: Vec<Retained<NSButton>> = (0..all.len().max(1))
             .map(|i| {
                 let title = if i == primary {
@@ -1305,10 +1308,15 @@ impl SettingsSheet {
                     )
                 };
                 let (col, row) = (i % 4, i / 4);
+                if col == 0 {
+                    next_x = 160.0;
+                }
+                let width = if i == primary { 90.0 } else { 50.0 };
                 b.setFrame(NSRect::new(
-                    NSPoint::new(160.0 + col as f64 * 64.0, y - row as f64 * 24.0),
-                    NSSize::new(if i == primary { 90.0 } else { 60.0 }, 26.0),
+                    NSPoint::new(next_x, y - row as f64 * 24.0),
+                    NSSize::new(width, 26.0),
                 ));
+                next_x += width + 6.0;
                 b.setState(if settings.monitor_on(i) {
                     NSControlStateValueOn
                 } else {

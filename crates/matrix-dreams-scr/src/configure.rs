@@ -581,7 +581,10 @@ pub fn run(parent: Option<isize>) -> Result<bool> {
     y += ROW;
     label("Screens", y);
     // One checkbox per screen, left to right, the primary marked; four
-    // to a row.
+    // to a row, each after the last by its own width: a box's click area
+    // is its whole width, so "1 (main)" at a fixed spacing covered box 2
+    // and took its clicks.
+    let mut next_x = control_x;
     let screens: Vec<HWND> = all
         .iter()
         .enumerate()
@@ -592,16 +595,21 @@ pub fn run(parent: Option<isize>) -> Result<bool> {
                 (i + 1).to_string()
             };
             let (col, row) = (i % 4, i / 4);
+            if col == 0 {
+                next_x = control_x;
+            }
+            let width = if m.primary { 90 } else { 46 };
             let c = child(
                 "BUTTON",
                 &title,
                 BS_AUTOCHECKBOX as WINDOW_STYLE | WS_TABSTOP,
                 ID_SCREEN + i as u16,
-                control_x + col as i32 * 62,
+                next_x,
                 y + 6 + row as i32 * 22,
-                if m.primary { 90 } else { 58 },
+                width,
                 20,
             );
+            next_x += width + 6;
             // SAFETY: a live checkbox.
             unsafe { SendMessageW(c, BM_SETCHECK, usize::from(settings.monitor_on(i)), 0) };
             c
