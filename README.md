@@ -14,13 +14,13 @@ Windows, written in Rust, made to look like the footage rather than like
 the usual approximations, and built for several monitors: every screen
 shows its part of one rain that covers the whole desktop.
 
-<img src="docs/panorama.png" alt="Three monitors side by side: an endless corridor of green code, its far end on the middle screen, its walls carrying on across the left and right ones" width="820">
-
-<sub>With three monitors, the corridor of code extends all around you.</sub>
-
 <img src="docs/panorama-rain.png" alt="Three monitors side by side: the plain green rain of the second movie, one continuous rain across all three screens" width="820">
 
 <sub>Lightest 2D rain without effects on three monitors.</sub>
+
+<img src="docs/panorama.png" alt="Three monitors side by side: an endless corridor of green code, its far end on the middle screen, its walls carrying on across the left and right ones" width="820">
+
+<sub>With three monitors, the corridor of code extends all around you.</sub>
 
 **An unofficial fan project.** Matrix Dreams is a fan-made screensaver that incorporates and adapts open-source software and freely licensed fonts:
 
