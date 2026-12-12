@@ -18,6 +18,10 @@ shows its part of one rain that covers the whole desktop.
 
 <sub>With three monitors, the corridor of code extends all around you.</sub>
 
+<img src="docs/panorama-rain.png" alt="Three monitors side by side: the plain green rain of the second movie, one continuous rain across all three screens" width="820">
+
+<sub>Lightest 2D rain without effects on three monitors.</sub>
+
 **An unofficial fan project.** Matrix Dreams is a fan-made screensaver that incorporates and adapts open-source software and freely licensed fonts:
 
 - **[Rezmason's matrix](https://github.com/Rezmason/matrix) (MIT License)** - source for the glyph artwork and much of the digital rain rendering.
