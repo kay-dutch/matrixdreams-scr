@@ -119,8 +119,8 @@ machine, and faster than real time on most.
 The glyph atlases are Rezmason's (https://github.com/Rezmason/matrix,
 MIT), whose careful study of the films this project builds on. See NOTICE.
 
-[badge-licence]: https://img.shields.io/github/license/kay-dutch/matrixdreams-scr?style=for-the-badge&color=6FEA94
+[badge-licence]: https://img.shields.io/github/license/kay-dutch/matrixdreams-scr?style=for-the-badge&color=3CC244
 [badge-rust]: https://img.shields.io/badge/Rust-%23000000.svg?style=for-the-badge&logo=rust&logoColor=white
-[badge-release]: https://img.shields.io/github/v/release/kay-dutch/matrixdreams-scr?style=for-the-badge&color=6FEA94&label=release
+[badge-release]: https://img.shields.io/github/v/release/kay-dutch/matrixdreams-scr?style=for-the-badge&color=3CC244&label=release
 [badge-ci]: https://img.shields.io/github/actions/workflow/status/kay-dutch/matrixdreams-scr/release.yml?style=for-the-badge&label=build
-[badge-platforms]: https://img.shields.io/badge/macOS%20%7C%20Windows-screen%20saver-6FEA94?style=for-the-badge
+[badge-platforms]: https://img.shields.io/badge/macOS%20%7C%20Windows-screen%20saver-3CC244?style=for-the-badge
