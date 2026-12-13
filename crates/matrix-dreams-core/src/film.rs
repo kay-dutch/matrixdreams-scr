@@ -106,6 +106,42 @@ impl Film {
     }
 }
 
+/// How fast the rain moves (the "Speed" setting): as in the films, or
+/// calmer, for long, relaxed watching (the most asked-for option in other
+/// Matrix rain screensavers, against eye strain).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Speed {
+    /// The films' pace: the default.
+    #[default]
+    Film,
+    /// Everything that falls or changes in the rain at [`Speed::factor`]
+    /// of the films' pace.
+    Calm,
+}
+
+/// The choices in dialog order.
+pub const SPEEDS: [Speed; 2] = [Speed::Film, Speed::Calm];
+
+impl Speed {
+    /// The share of the films' pace: drops' fall, glyph changes, the
+    /// trace's flicker.
+    pub fn factor(self) -> f32 {
+        match self {
+            Speed::Film => 1.0,
+            Speed::Calm => 0.6,
+        }
+    }
+
+    /// What the settings dialogs call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Speed::Film => "As in the films",
+            Speed::Calm => "Calm",
+        }
+    }
+}
+
 /// How the rain is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -427,6 +463,9 @@ pub struct Preset {
     /// At the start, the rain falls in from black (`crate::FALL_IN`)
     /// rather than fading in: the looks that open on the flat rain.
     pub fall_in: bool,
+    /// The trace's digits: changes per second of each (`trace::FLICKER`
+    /// at the films' speed).
+    pub flicker: f32,
 }
 
 impl Preset {
@@ -491,6 +530,7 @@ impl Preset {
             trace: None,
             intro: false,
             fall_in: true,
+            flicker: crate::trace::FLICKER,
             flight: false,
             endless: false,
             golden: false,
@@ -559,6 +599,7 @@ impl Preset {
             trace: None,
             intro: false,
             fall_in: true,
+            flicker: crate::trace::FLICKER,
             flight: false,
             endless: false,
             golden: false,
@@ -624,6 +665,7 @@ impl Preset {
             trace: None,
             intro: false,
             fall_in: true,
+            flicker: crate::trace::FLICKER,
             flight: false,
             endless: false,
             golden: false,
@@ -698,6 +740,33 @@ impl Preset {
         self.effects &= on;
         self.intro &= on;
         self.effect_every = frequency.slot();
+        self
+    }
+
+    /// At `speed`: the drops' fall, the glyph changes and the trace's
+    /// flicker scaled by its factor. The camera's flights, the effects and
+    /// the trace's intro keep their timing.
+    pub fn at_speed(mut self, speed: Speed) -> Preset {
+        let k = speed.factor();
+        self.fall_speed *= k;
+        self.flicker *= k;
+        self.change = match self.change {
+            Change::Cycle { rate } => Change::Cycle { rate: rate * k },
+            Change::Random { rate } => Change::Random { rate: rate * k },
+            Change::Synchronized {
+                tick_hz,
+                busy_share,
+                busy_ticks,
+                calm_ticks,
+                blend,
+            } => Change::Synchronized {
+                tick_hz: tick_hz * k,
+                busy_share,
+                busy_ticks,
+                calm_ticks,
+                blend,
+            },
+        };
         self
     }
 }
@@ -984,6 +1053,34 @@ mod tests {
         assert!(!corridor.effects && !corridor.figure && corridor.corridor);
         assert!(Film::One.preset_in(Look::Corridor).figure);
         assert!(!Film::Two.preset_in(Look::Rain).in_showcase().effects);
+    }
+
+    #[test]
+    fn calm_slows_the_rain_and_nothing_else() {
+        for film in [Film::One, Film::Two, Film::Three, Film::Four] {
+            for look in [Look::Rain, Look::Flight, Look::Trace, Look::Corridor] {
+                let base = film.preset_in(look);
+                assert_eq!(base.clone().at_speed(Speed::Film), base);
+                let calm = base.clone().at_speed(Speed::Calm);
+                let k = Speed::Calm.factor();
+                assert!((calm.fall_speed - base.fall_speed * k).abs() < 1e-6);
+                assert!((calm.flicker - base.flicker * k).abs() < 1e-6);
+                let rate = |p: &Preset| match p.change {
+                    Change::Cycle { rate } | Change::Random { rate } => rate,
+                    Change::Synchronized { tick_hz, .. } => tick_hz,
+                };
+                assert!((rate(&calm) - rate(&base) * k).abs() < 1e-6);
+                // Everything else as it was: the flights, effects, intro.
+                let restored = Preset {
+                    fall_speed: base.fall_speed,
+                    flicker: base.flicker,
+                    change: base.change,
+                    ..calm
+                };
+                assert_eq!(restored, base, "{film:?} {look:?}");
+            }
+        }
+        assert!(Speed::Calm.factor() < 1.0 && Speed::Calm.factor() > 0.3);
     }
 
     #[test]

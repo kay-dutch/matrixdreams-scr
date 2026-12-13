@@ -8,7 +8,7 @@
 use anyhow::Result;
 use matrix_dreams_core::Settings;
 use matrix_dreams_core::effects::FREQUENCIES;
-use matrix_dreams_core::film::{VARIATIONS, variation_index, variation_name};
+use matrix_dreams_core::film::{SPEEDS, VARIATIONS, variation_index, variation_name};
 use matrix_dreams_core::pace::SMOOTHNESSES;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -52,6 +52,7 @@ const ID_LINK: u16 = 107;
 const ID_EFFECTS: u16 = 109;
 const ID_FREQUENCY: u16 = 110;
 const ID_SMOOTHNESS: u16 = 111;
+const ID_SPEED: u16 = 112;
 /// The screen checkboxes: `ID_SCREEN + index`.
 const ID_SCREEN: u16 = 200;
 
@@ -135,6 +136,7 @@ struct Dialog {
     effects: HWND,
     frequency: HWND,
     smoothness: HWND,
+    speed: HWND,
     /// One checkbox per screen, left to right.
     screens: Vec<HWND>,
     link: HWND,
@@ -168,6 +170,7 @@ impl Dialog {
             .get(pick(self.smoothness))
             .copied()
             .unwrap_or_default();
+        s.speed = SPEEDS.get(pick(self.speed)).copied().unwrap_or_default();
         s.monitors = self.screens_on();
         s.normalized()
     }
@@ -406,7 +409,7 @@ pub fn run(parent: Option<isize>) -> Result<bool> {
     const ROW: i32 = 34;
     let control_x = MARGIN + LABEL_W + 4;
     let control_w = WIDTH - MARGIN - control_x;
-    let rows = 4;
+    let rows = 5;
     let all = monitors();
     let screen_rows = (all.len() as i32 - 1) / 4;
     let height = 48 + rows * ROW + 22 * screen_rows + 30 + 44 + 28;
@@ -580,6 +583,18 @@ pub fn run(parent: Option<isize>) -> Result<bool> {
             .unwrap_or(2),
     );
     y += ROW;
+    label("Speed", y);
+    let speed_items: Vec<String> = SPEEDS.iter().map(|s| s.name().to_string()).collect();
+    let speed = combo(
+        ID_SPEED,
+        y,
+        &speed_items,
+        SPEEDS
+            .iter()
+            .position(|&s| s == settings.speed)
+            .unwrap_or(0),
+    );
+    y += ROW;
     label("Screens", y);
     // One checkbox per screen, left to right, the primary marked; four
     // to a row, each after the last by its own width: a box's click area
@@ -672,6 +687,7 @@ pub fn run(parent: Option<isize>) -> Result<bool> {
         effects,
         frequency,
         smoothness,
+        speed,
         screens,
         link,
         fonts: vec![normal, bold, small, fine],

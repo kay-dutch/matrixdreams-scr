@@ -12,7 +12,7 @@ use matrix_dreams_core::figure;
 use matrix_dreams_core::film::{Change, GlyphSet, Preset};
 use matrix_dreams_core::flight;
 use matrix_dreams_core::title;
-use matrix_dreams_core::trace::{FILM_CALL, FLICKER, Intro, Style, Trace};
+use matrix_dreams_core::trace::{FILM_CALL, Intro, Style, Trace};
 use matrix_dreams_core::world::Grid;
 use wgpu::util::DeviceExt;
 
@@ -1537,7 +1537,7 @@ impl Renderer {
             // Bright digits are a brighter green, not a glowing white.
             bright: 0.85,
             stroke: preset.stroke,
-            flicker: FLICKER,
+            flicker: preset.flicker,
             reveal: state.reveal,
             intro_shown,
             intro: screen.map_or(0, |s| match s.style {

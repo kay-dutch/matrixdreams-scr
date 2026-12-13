@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::effects::Frequency;
-use crate::film::{Film, Look, Preset};
+use crate::film::{Film, Look, Preset, Speed};
 use crate::pace::Smoothness;
 
 /// The settings file's layout version.
@@ -34,6 +34,10 @@ pub struct Settings {
     /// when the machine can spare it, or 60 (see `pace`). Replaced `fps`
     /// in version 2; an old file's `fps` is ignored.
     pub smoothness: Smoothness,
+    /// How fast the rain moves: as in the films, or calm (see `Speed`).
+    /// Added after version 2 without a layout change: a file without it
+    /// keeps the films' pace.
+    pub speed: Speed,
     /// Which screens run it, counted left to right (then top to bottom)
     /// as the desktop lays them out; screens past the end of the list are
     /// on, and an empty list is every screen. At least one is on: all off
@@ -50,6 +54,7 @@ impl Default for Settings {
             effects: true,
             effect_frequency: Frequency::Normal,
             smoothness: Smoothness::Fps30,
+            speed: Speed::Film,
             monitors: Vec::new(),
         }
     }
@@ -171,6 +176,7 @@ impl Settings {
     pub fn preset_for(&self, film: Film, look: Look) -> Preset {
         film.preset_in(look)
             .with_effects(self.effects, self.effect_frequency)
+            .at_speed(self.speed)
     }
 
     /// What to draw `t` seconds after the start: the chosen look on the
@@ -339,6 +345,7 @@ mod tests {
         assert_eq!(d.film, Film::Two);
         assert_eq!(d.look, Look::Flight);
         assert_eq!(d.smoothness, Smoothness::Fps30);
+        assert_eq!(d.speed, Speed::Film);
         assert!(d.effects);
         assert_eq!(d.effect_frequency, Frequency::Normal);
         assert!(d.monitors.is_empty());
@@ -350,6 +357,7 @@ mod tests {
         for film in FILMS {
             let s = Settings {
                 film,
+                speed: Speed::Calm,
                 monitors: vec![true, false, true],
                 ..Settings::default()
             };

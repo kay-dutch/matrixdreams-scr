@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use clap::{Parser, ValueEnum};
 use matrix_dreams_core::Settings;
-use matrix_dreams_core::film::{Film, Look};
+use matrix_dreams_core::film::{Film, Look, Speed};
 use matrix_dreams_core::pace::Smoothness;
 
 /// How the rain is shown.
@@ -79,6 +79,24 @@ impl From<SmoothnessArg> for Smoothness {
             SmoothnessArg::Thirty => Smoothness::Fps30,
             SmoothnessArg::Auto => Smoothness::Auto,
             SmoothnessArg::Sixty => Smoothness::Fps60,
+        }
+    }
+}
+
+/// How fast the rain moves (see `matrix_dreams_core::film::Speed`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum SpeedArg {
+    /// As in the films (the default).
+    Film,
+    /// Calmer: the rain at 0.6 of the films' pace.
+    Calm,
+}
+
+impl From<SpeedArg> for Speed {
+    fn from(s: SpeedArg) -> Speed {
+        match s {
+            SpeedArg::Film => Speed::Film,
+            SpeedArg::Calm => Speed::Calm,
         }
     }
 }
@@ -170,6 +188,11 @@ pub struct Cli {
     /// Frame rate: 10, 15, 30, auto or 60 (saved setting, default 30).
     #[arg(long, value_enum)]
     pub smoothness: Option<SmoothnessArg>,
+
+    /// How fast the rain moves: film (as in the films) or calm (saved
+    /// setting, default film).
+    #[arg(long, value_enum)]
+    pub speed: Option<SpeedArg>,
 
     /// A fixed frame rate instead of the smoothness, for trying things
     /// (0 = every display refresh); with --record the video's rate
@@ -318,6 +341,9 @@ impl Cli {
         }
         if let Some(smoothness) = self.smoothness {
             s.smoothness = smoothness.into();
+        }
+        if let Some(speed) = self.speed {
+            s.speed = speed.into();
         }
         if let Some(monitors) = &self.monitors {
             s.monitors = monitors.clone();

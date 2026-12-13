@@ -27,7 +27,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use matrix_dreams_core::effects::FREQUENCIES;
-use matrix_dreams_core::film::{Film, Look, Preset, VARIATIONS, variation_index, variation_name};
+use matrix_dreams_core::film::{
+    Film, Look, Preset, SPEEDS, VARIATIONS, variation_index, variation_name,
+};
 use matrix_dreams_core::machine::Machine;
 use matrix_dreams_core::pace::{self, SMOOTHNESSES};
 use matrix_dreams_core::world::{Rect, World};
@@ -1095,6 +1097,7 @@ struct SheetIvars {
     effects: Retained<NSButton>,
     frequency: Retained<NSPopUpButton>,
     smoothness: Retained<NSPopUpButton>,
+    speed: Retained<NSPopUpButton>,
     /// One per screen, left to right. They tick and untick freely, in any
     /// order; with none ticked, Save saves the first on
     /// (`Settings::normalized`, in `write_settings`).
@@ -1182,7 +1185,7 @@ const PATREON_URL: &str = "https://patreon.com/k_dutch";
 impl SettingsSheet {
     /// Build the sheet showing `settings`.
     fn new(settings: Settings, mtm: MainThreadMarker) -> Retained<Self> {
-        let (w, h) = (440.0, 330.0);
+        let (w, h) = (440.0, 370.0);
         // SAFETY: a plain titled panel; the style and backing values are
         // ordinary constants.
         let window = unsafe {
@@ -1286,6 +1289,20 @@ impl SettingsSheet {
         );
 
         y -= 40.0;
+        label("Speed", 20.0, y + 3.0, 140.0);
+        let speed_items: Vec<String> = SPEEDS.iter().map(|s| s.name().to_string()).collect();
+        let speed = popup(
+            160.0,
+            y,
+            260.0,
+            &speed_items,
+            SPEEDS
+                .iter()
+                .position(|&s| s == settings.speed)
+                .unwrap_or(0) as isize,
+        );
+
+        y -= 40.0;
         label("Screens", 20.0, y + 3.0, 140.0);
         // One checkbox per screen, left to right as the desktop has them,
         // the primary marked; four to a row.
@@ -1339,6 +1356,7 @@ impl SettingsSheet {
             effects,
             frequency,
             smoothness,
+            speed,
             screens,
             panel: RefCell::new(None),
         });
@@ -1432,6 +1450,7 @@ impl SettingsSheet {
                 .get(index(&iv.smoothness))
                 .copied()
                 .unwrap_or_default(),
+            speed: SPEEDS.get(index(&iv.speed)).copied().unwrap_or_default(),
             monitors: iv
                 .screens
                 .iter()
