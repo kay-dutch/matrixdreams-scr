@@ -81,11 +81,7 @@ developer; clear the quarantine flag first:
 xattr -dr com.apple.quarantine ~/Downloads/MatrixDreams.saver
 ```
 
-**Options** (the Options button on macOS, Settings on Windows): what to
-show (any film's look, or the showcase), effects on or off and how often,
-the frame rate (30 by default; 10 or 15 lighter still, 60 smoother at
-twice the CPU, or Auto: 60 only while something moves and the computer is
-free), and which screens run it.
+**Options** (the Options button on macOS, Settings on Windows): choose what to display (any film-inspired look or the full showcase), enable or disable effects and set how often they occur, adjust the frame rate (30 FPS by default; 10 or 15 for lower resource usage, 60 for smoother animation at roughly twice the CPU cost, or Auto, which switches to 60 FPS only when something is moving and the computer has spare capacity), and choose which screens to use.
 
 ### From source
 
