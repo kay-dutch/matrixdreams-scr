@@ -162,6 +162,7 @@ impl Rain {
             film = settings.film.number(),
             look = ?settings.look,
             smoothness = ?settings.smoothness,
+            speed = ?settings.speed,
             monitors = ?settings.monitors,
             is_preview,
             "starting the rain"

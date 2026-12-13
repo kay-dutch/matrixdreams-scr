@@ -443,6 +443,7 @@ fn main() -> Result<()> {
         film = settings.film.number(),
         look = ?settings.look,
         smoothness = ?settings.smoothness,
+        speed = ?settings.speed,
         fixed_fps = ?cli.fps,
         "settings"
     );
