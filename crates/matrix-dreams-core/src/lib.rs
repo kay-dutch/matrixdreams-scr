@@ -38,6 +38,18 @@ pub fn fade_in(since: std::time::Duration) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
+/// How long the rain takes to fall in from black at the start, or after a
+/// change of film or look, as the films' rain begins: column by column,
+/// each from its own moment, as the showcase's changes and as slowly
+/// (looks that open on the flat rain; the others fade in).
+pub const FALL_IN: f32 = crate::showcase::CHANGE;
+
+/// How far the fall-in is `since` a start or a change: 0 to 1 over
+/// [`FALL_IN`].
+pub fn fall_in(since: std::time::Duration) -> f32 {
+    (since.as_secs_f32() / FALL_IN).clamp(0.0, 1.0)
+}
+
 /// A pause longer than this (nothing drawn: the displays off, every window
 /// hidden, the saver's display link stopped) ends in a fresh start: a new
 /// rain on a new clock, faded in. Nobody saw the old one, and the clock,
@@ -67,5 +79,23 @@ mod tests {
             assert!(seen.insert(seed), "seed repeated");
         }
         assert_eq!(fresh_seed(7), fresh_seed(7));
+    }
+
+    #[test]
+    fn the_flat_rain_falls_in_from_black_the_others_fade() {
+        let at = |s: f32| fall_in(std::time::Duration::from_secs_f32(s));
+        assert_eq!(at(0.0), 0.0);
+        assert!((at(FALL_IN / 2.0) - 0.5).abs() < 1e-6);
+        assert_eq!(at(FALL_IN + 1.0), 1.0);
+        for film in [Film::One, Film::Two, Film::Three, Film::Four] {
+            for look in [Look::Rain, Look::Operator, Look::Flight, Look::Golden] {
+                assert!(film.preset_in(look).fall_in, "{film:?} {look:?}");
+            }
+            for look in [Look::Trace, Look::Flight3d, Look::Golden3d, Look::Corridor] {
+                assert!(!film.preset_in(look).fall_in, "{film:?} {look:?}");
+            }
+            // The showcase's looks rain in over each other instead.
+            assert!(!film.preset_in(Look::Rain).in_showcase().fall_in);
+        }
     }
 }

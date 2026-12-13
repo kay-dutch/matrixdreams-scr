@@ -81,10 +81,12 @@ impl Film {
             Look::Flight3d => Preset {
                 flight: true,
                 endless: true,
+                fall_in: false,
                 ..preset
             },
             Look::Golden3d => Preset {
                 endless: true,
+                fall_in: false,
                 ..preset.as_golden()
             },
             Look::Corridor => preset.as_corridor(),
@@ -418,6 +420,13 @@ pub struct Preset {
     /// that end in SYSTEM FAILURE across the desktop (each screen gets its
     /// part).
     pub trace: Option<f32>,
+    /// Before the first trace, the intro (the knock-knock, then the trace
+    /// program's terminal: see `trace::Intro`): in the trace look with
+    /// effects on.
+    pub intro: bool,
+    /// At the start, the rain falls in from black (`crate::FALL_IN`)
+    /// rather than fading in: the looks that open on the flat rain.
+    pub fall_in: bool,
 }
 
 impl Preset {
@@ -480,6 +489,8 @@ impl Preset {
             crt: None,
             depth: None,
             trace: None,
+            intro: false,
+            fall_in: true,
             flight: false,
             endless: false,
             golden: false,
@@ -546,6 +557,8 @@ impl Preset {
                 dim: 0.6,
             }),
             trace: None,
+            intro: false,
+            fall_in: true,
             flight: false,
             endless: false,
             golden: false,
@@ -609,6 +622,8 @@ impl Preset {
                 dim: 0.5,
             }),
             trace: None,
+            intro: false,
+            fall_in: true,
             flight: false,
             endless: false,
             golden: false,
@@ -666,13 +681,22 @@ impl Preset {
     pub fn in_showcase(mut self) -> Preset {
         self.effects = false;
         self.figure = false;
+        self.intro = false;
+        self.fall_in = false;
         self
+    }
+
+    /// Whether the Effects switch changes anything in this look: timed
+    /// effects (squares, sweep, interference) or the trace's intro.
+    pub fn has_effects(&self) -> bool {
+        self.effects || self.intro
     }
 
     /// With the settings' effects: none when they are off (a look without
     /// effects stays without), else at `frequency`.
     pub fn with_effects(mut self, on: bool, frequency: crate::effects::Frequency) -> Preset {
         self.effects &= on;
+        self.intro &= on;
         self.effect_every = frequency.slot();
         self
     }
@@ -694,6 +718,8 @@ impl Preset {
         self.glyph_common = GlyphSet::Ascii.count();
         self.glyph_rare = 0.0;
         self.trace = Some(failure_chance);
+        self.intro = true;
+        self.fall_in = false;
         // The header's "(" and seven blocks of twelve (the last block's gap
         // is the right margin): six to eight bands in a still view.
         self.columns = 85.0;
@@ -776,6 +802,7 @@ impl Preset {
         // Everything glows here: the widest bloom shows.
         self.bloom_levels = 5;
         self.corridor = true;
+        self.fall_in = false;
         self.effects = false;
         self.depth = None;
         self.flat = None;
@@ -811,7 +838,7 @@ const TUNABLE: &str = "columns, glyph_aspect, edge_crop, stroke, fall_speed, spe
                        head_intensity, head_glow, bloom_size, bloom_levels, bloom_strength, trail_glow, high_pass, dither, \
                        head_r, head_g, head_b, grille, grille_depth, soft, ghost, \
                        ghost_offset, afterglow, failure, depth_scale, depth_dim, \
-                       effects (0/1), effect_every (s), effect (1 squares, 3 sweep, 4 interference)";
+                       effects (0/1), effect_every (s), effect (1 squares, 3 sweep, 4 interference), intro (0/1)";
 
 impl Preset {
     /// Apply overrides like `head_glow=3,columns=50` (for tuning by eye;
@@ -889,6 +916,10 @@ impl Preset {
                     continue;
                 }
                 "effect_every" => &mut self.effect_every,
+                "intro" => {
+                    self.intro = v > 0.0;
+                    continue;
+                }
                 "effect" => {
                     self.effects = true;
                     self.effect_only = v.max(0.0) as u32;
@@ -953,6 +984,16 @@ mod tests {
         assert!(!corridor.effects && !corridor.figure && corridor.corridor);
         assert!(Film::One.preset_in(Look::Corridor).figure);
         assert!(!Film::Two.preset_in(Look::Rain).in_showcase().effects);
+    }
+
+    #[test]
+    fn the_effects_switch_holds_the_traces_intro() {
+        let trace = Film::One.preset_in(Look::Trace);
+        assert!(!trace.effects && trace.intro && trace.has_effects());
+        let freq = crate::effects::Frequency::default();
+        assert!(!trace.clone().with_effects(false, freq).intro);
+        assert!(!Film::One.preset_in(Look::Corridor).has_effects());
+        assert!(Film::Two.preset_in(Look::Rain).has_effects());
     }
 
     #[test]

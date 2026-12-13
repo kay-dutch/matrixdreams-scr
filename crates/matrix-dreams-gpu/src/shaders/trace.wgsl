@@ -2,8 +2,10 @@
 // screen: a header row with the number as it locks, `(312) 555-0690`, and
 // below it blocks of digit columns, one column per digit position, every
 // digit flickering in place; a locked position's column is gone from every
-// block. Optionally the SYSTEM FAILURE badge on top. Output as the rain's:
-// R = digits and badge (through the palette); G (heads) is unused here.
+// block. Optionally the SYSTEM FAILURE badge on top. Before the first
+// trace, the intro: Neo's screen, then the terminal. Output as the rain's:
+// R = digits, badge and the terminal's text (through the palette); G (the
+// heads' colour) = Neo's screen and the cursor.
 
 struct Trace {
     cell: vec2<f32>,         // cell size in pixels
@@ -27,6 +29,10 @@ struct Trace {
     stroke: f32,             // edge offset in atlas pixels (+ = thinner)
     flicker: f32,            // digit changes per second
     reveal: f32,             // the wipe drawing the field, in columns from each block's left
+    intro_shown: u32,        // the intro (trace.rs `Intro`): characters of its line typed
+    intro: u32,              // its look: 0 none (the trace runs), 1 Neo's screen, 2 the terminal
+    cursor: u32,             // 1: the terminal's block cursor lit
+    intro_line: array<vec4<u32>, 4>, // its line, ASCII, four characters to a word, low byte first
 };
 
 @group(0) @binding(0) var<uniform> u: Trace;
@@ -72,6 +78,11 @@ fn median3(v: vec3<f32>) -> f32 {
 // character `ch` covers; `scale` maps the box to the atlas cell around its
 // centre.
 fn coverage(ch: u32, uv: vec2<f32>, scale: vec2<f32>, box_px: f32) -> f32 {
+    return coverage_stroke(ch, uv, scale, box_px, u.stroke);
+}
+
+// `coverage` with its own edge offset (atlas pixels; negative: bolder).
+fn coverage_stroke(ch: u32, uv: vec2<f32>, scale: vec2<f32>, box_px: f32, stroke: f32) -> f32 {
     let q = (uv - 0.5) * scale + 0.5;
     if (any(q < vec2<f32>(0.0)) || any(q > vec2<f32>(1.0))) {
         return 0.0;
@@ -80,8 +91,12 @@ fn coverage(ch: u32, uv: vec2<f32>, scale: vec2<f32>, box_px: f32) -> f32 {
     let i = ch - 32u;
     let at = vec2<f32>(f32(i % gw), f32(i / gw));
     let sd = median3(textureSampleLevel(atlas, samp, (at + q) / u.atlas_grid, 0.0).rgb);
-    let px_range = max(u.px_range * box_px / (u.atlas_cell_px * max(scale.x, scale.y)), 1.0);
-    return clamp(px_range * (sd - 0.5 - u.stroke / u.px_range) + 0.5, 0.0, 1.0);
+    let edge = 0.5 + stroke / u.px_range;
+    // A bold edge (below 0.5) on small letters would lift the cell's empty
+    // atlas (distance 0) off black: keep it at least that sharp.
+    let sharpest = select(1.0, 0.75 / edge, edge < 0.5);
+    let px_range = max(u.px_range * box_px / (u.atlas_cell_px * max(scale.x, scale.y)), sharpest);
+    return clamp(px_range * (sd - edge) + 0.5, 0.0, 1.0);
 }
 
 fn number_digit(p: i32) -> u32 {
@@ -194,12 +209,67 @@ fn badge(px: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(coverage(text[i], uv, vec2<f32>(ADVANCE, 1.0), ch), 1.0);
 }
 
+// Character `i` of the intro's line.
+fn intro_char(i: u32) -> u32 {
+    let word = u.intro_line[i / 16u][(i / 4u) % 4u];
+    return (word >> (8u * (i % 4u))) & 255u;
+}
+
+// The films' monitors' letters are a third taller than our Courier's own
+// proportions, for the same advance.
+const FILM_TALL: f32 = 1.35;
+
+// The intro's line in letter boxes of `size` (px: advance, height) from
+// `origin` (top left, px): (letters, block cursor). The cursor stands in
+// the cell after the typed text, a little wider than a letter, from just
+// above the capitals to below the baseline.
+fn intro_text(px: vec2<f32>, origin: vec2<f32>, size: vec2<f32>, stroke: f32) -> vec2<f32> {
+    let t = (px - origin) / size;
+    var out = vec2<f32>(0.0);
+    if (u.cursor != 0u) {
+        let x = t.x - f32(u.intro_shown);
+        if (x >= 0.3 && x < 1.9 && t.y >= 0.11 && t.y < 0.98) {
+            out.y = 1.0;
+        }
+    }
+    if (t.x < 0.0 || t.y < 0.0 || t.y >= 1.0 || t.x >= f32(u.intro_shown)) {
+        return out;
+    }
+    let c = intro_char(u32(floor(t.x)));
+    if (c > 32u) {
+        let uv = vec2<f32>(t.x - floor(t.x), t.y);
+        out.x = coverage_stroke(c, uv, vec2<f32>(ADVANCE, 1.0), size.y, stroke);
+    }
+    return out;
+}
+
 @fragment
 fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // The screen, one column in: the header's "(" sits at the left edge,
     // the first block under its digits.
     let f = pos.xy / u.cell - vec2<f32>(1.0, 0.0);
     let box_px = 0.5 * (u.cell.x + u.cell.y);
+    if (u.intro == 1u) {
+        // Neo's screen, a twelfth of the width in and a fifth down, bold
+        // letters each about a sixtieth of the width wide (shorter on a
+        // wide, low screen): pale mint, the heads' colour (G), with their
+        // soft green glow.
+        let ch = min(0.031 * u.size.x, 0.055 * u.size.y);
+        let size = vec2<f32>(ADVANCE * ch, FILM_TALL * ch);
+        let k = intro_text(pos.xy, vec2<f32>(0.083, 0.2) * u.size, size, -0.3).x * u.fade;
+        return vec4<f32>(0.0, 0.3 * k, 0.0, 0.0);
+    }
+    if (u.intro == 2u) {
+        // The trace program's terminal, green as the digits, in letters as
+        // tall as theirs (the films' proportions, a little bolder) where the number
+        // will lock in (the header row, its first character over the
+        // "("), as bright as the header; the cursor mint.
+        let glyph = u.cell.y / u.glyph_scale.y;
+        let size = vec2<f32>(ADVANCE * glyph / FILM_TALL, glyph);
+        let origin = vec2<f32>(0.5 * (u.cell.x - size.x), (f32(HEADER_ROW) + 0.5) * u.cell.y - 0.5 * size.y);
+        let k = intro_text(pos.xy, origin, size, u.stroke - 0.4) * u.fade;
+        return vec4<f32>(u.dim * k.x, 0.16 * k.y, 0.0, 0.0);
+    }
     var v = vec2<f32>(field(f, box_px), 0.0);
     if (u.badge > 0.0) {
         let b = badge(pos.xy);

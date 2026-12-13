@@ -17,6 +17,9 @@
 #![cfg(target_os = "macos")]
 
 mod surface;
+// The app's: whom the trace look's intro greets, and when.
+#[path = "../../matrix-dreams-scr/src/viewer.rs"]
+mod viewer;
 
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -161,6 +164,7 @@ impl Rain {
             is_preview,
             "starting the rain"
         );
+        viewer::set();
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_nanos() as u32);
@@ -200,6 +204,7 @@ impl Rain {
             self.seed = matrix_dreams_core::fresh_seed(self.seed);
             self.started = now;
             tracing::info!(paused_s = gap.as_secs(), "a fresh start after a long pause");
+            viewer::set();
         }
         self.last_frame = now;
     }
@@ -403,6 +408,7 @@ impl State {
             scale: f64::from(width) / rect.w.max(1.0),
             grid: self.world.grid(&rain.preset),
             fade: fade_in(since),
+            fall: matrix_dreams_core::fall_in(since),
             screen: self.index as u32,
             primary: self.index == self.world.reference,
             screens: self.world.screens.len() as u32,
@@ -1443,17 +1449,18 @@ impl SettingsSheet {
         self.ivars().window.clone()
     }
 
-    /// The effects controls only where the chosen variation has effects
-    /// (the trace program and the corridor have none); the frequency only
-    /// with effects on.
+    /// The effects switch only where the chosen variation has effects (the
+    /// trace's are its intro; the corridor has none); the frequency only
+    /// with timed effects, switched on.
     fn update_effects(&self) {
         let iv = self.ivars();
         let index = iv.variation.indexOfSelectedItem().max(0) as usize;
         let (film, look) = VARIATIONS.get(index).copied().unwrap_or(VARIATIONS[0]);
-        let has = film.preset_in(look).effects;
+        let preset = film.preset_in(look);
+        let (has, timed) = (preset.has_effects(), preset.effects);
         iv.effects.setEnabled(has);
         iv.frequency
-            .setEnabled(has && iv.effects.state() == NSControlStateValueOn);
+            .setEnabled(timed && iv.effects.state() == NSControlStateValueOn);
     }
 
     /// If this sheet is still up, save what it shows and close it, giving

@@ -635,6 +635,7 @@ impl App {
             scale: self.screens[i].window.scale_factor(),
             grid: world.grid(&self.preset),
             fade: matrix_dreams_core::fade_in(self.switched.elapsed()),
+            fall: matrix_dreams_core::fall_in(self.switched.elapsed()),
             screen: i as u32,
             primary: i == self.reference,
             screens: world.screens.len() as u32,

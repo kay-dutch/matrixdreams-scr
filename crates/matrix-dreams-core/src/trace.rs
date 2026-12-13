@@ -52,6 +52,200 @@ pub const REVEAL: f32 = 1.5;
 /// the wipe crosses it, several at once.
 pub const REVEAL_SOFT: f32 = 2.0;
 
+/// Seconds of empty screen before the knock-knock's first line.
+pub const KNOCK_LEAD: f32 = 1.0;
+/// Seconds a finished knock-knock line stands before the screen clears.
+pub const KNOCK_HOLD: f32 = 1.0;
+/// Seconds per typed character of each knock-knock line (the last appears
+/// whole). From a fan's timing of the scene: about 0.15 s for the first,
+/// 0.117 s for "Follow the white rabbit."
+const KNOCK_TYPE: [f32; 4] = [0.15, 0.13, 0.1167, 0.0];
+/// The longest a greeting name may be: it must fit the knock-knock's line.
+pub const NAME_MAX: usize = 12;
+/// The block cursor's blink in 1's opening, measured on the film: a third
+/// of a second on, a third off, on from the moment typing stops.
+pub const BLINK: f32 = 2.0 / 3.0;
+/// Seconds the cursor blinks alone before the first line: half the film's
+/// 8½ blinks, the terminal's waits halved for a screensaver.
+pub const CURSOR_LEAD: f32 = 8.5 * BLINK / 2.0;
+/// Seconds per typed character in the opening (51 characters in about
+/// 1.07 s, 22 in 0.5 s).
+const OPEN_TYPE: f32 = 0.021;
+/// Seconds each opening line stands, the cursor blinking after it: half
+/// the film's 2.3 s and 1.57 s.
+const OPEN_HOLD: [f32; 2] = [2.3 / 2.0, 1.57 / 2.0];
+/// The film's call time, "2-19-98 13:24:18": month, day, year, hour,
+/// minute, second.
+pub const FILM_CALL: [u32; 6] = [2, 19, 1998, 13, 24, 18];
+
+/// How a line of the intro looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    /// Neo's screen (the knock-knock): pale mint, no cursor.
+    Neo,
+    /// The trace program's terminal: green, a block cursor after the text.
+    Terminal,
+}
+
+/// The intro's screen at a moment: the line, how many of its characters
+/// are typed (0: none yet), its look, and whether the cursor is lit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IntroScreen {
+    /// The whole line (empty: a cleared screen).
+    pub line: String,
+    /// Characters typed so far; the cursor stands after them.
+    pub shown: usize,
+    /// Neo's screen or the terminal.
+    pub style: Style,
+    /// The block cursor lit (always off on Neo's screen).
+    pub cursor: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Step {
+    line: String,
+    per: f32,
+    hold: f32,
+    style: Style,
+}
+
+/// What the trace look shows before its first trace (with effects on), on
+/// the primary screen, the others empty. First the knock-knock, the
+/// messages on Neo's screen, with `name` for "Neo" (see
+/// [`greeting_name`]): each on a cleared screen, typed (the last appears
+/// at once), held for [`KNOCK_HOLD`], cleared at once; no cursor. Then 1's
+/// opening on the trace program's terminal: the cursor blinking alone,
+/// "Call trans opt: received. 2-19-98 13:24:18 REC:Log>" (the call's
+/// time: see [`call_stamp`]), "Trace program: running", each typed fast,
+/// the cursor solid while typing and blinking while the line stands.
+#[derive(Clone, Debug)]
+pub struct Intro {
+    steps: Vec<Step>,
+}
+
+impl Intro {
+    /// The intro greeting `name`, the call received at `call` (as
+    /// [`FILM_CALL`]).
+    pub fn new(name: &str, call: [u32; 6]) -> Intro {
+        let knock = [
+            format!("Wake up, {name}..."),
+            "The Matrix has you...".to_string(),
+            "Follow the white rabbit.".to_string(),
+            format!("Knock, knock, {name}."),
+        ];
+        let step = |line: String, per, hold, style| Step {
+            line,
+            per,
+            hold,
+            style,
+        };
+        let mut steps = vec![step(String::new(), 0.0, KNOCK_LEAD, Style::Neo)];
+        steps.extend(
+            knock
+                .into_iter()
+                .zip(KNOCK_TYPE)
+                .map(|(line, per)| step(line, per, KNOCK_HOLD, Style::Neo)),
+        );
+        steps.push(step(String::new(), 0.0, CURSOR_LEAD, Style::Terminal));
+        steps.push(step(
+            format!("Call trans opt: received. {} REC:Log>", call_stamp(call)),
+            OPEN_TYPE,
+            OPEN_HOLD[0],
+            Style::Terminal,
+        ));
+        steps.push(step(
+            "Trace program: running".to_string(),
+            OPEN_TYPE,
+            OPEN_HOLD[1],
+            Style::Terminal,
+        ));
+        Intro { steps }
+    }
+
+    /// Seconds the intro lasts: the first trace starts then.
+    pub fn duration(&self) -> f32 {
+        self.steps
+            .iter()
+            .map(|s| s.line.chars().count() as f32 * s.per + s.hold)
+            .sum()
+    }
+
+    /// The screen at `t` seconds, or `None` once the intro is over.
+    pub fn at(&self, t: f32) -> Option<IntroScreen> {
+        let mut local = t.max(0.0);
+        for s in &self.steps {
+            let n = s.line.chars().count();
+            let typing = n as f32 * s.per;
+            if local < typing + s.hold {
+                let shown = if local < typing {
+                    (local / s.per) as usize + 1
+                } else {
+                    n
+                }
+                .min(n);
+                let blink = ((local - typing).max(0.0) / BLINK).fract() < 0.5;
+                return Some(IntroScreen {
+                    line: s.line.clone(),
+                    shown,
+                    style: s.style,
+                    cursor: s.style == Style::Terminal && (local < typing || blink),
+                });
+            }
+            local -= typing + s.hold;
+        }
+        None
+    }
+}
+
+/// The call's time as the terminal prints it: "2-19-98 13:24:18" (month
+/// and day unpadded, two-digit year, 24-hour clock).
+pub fn call_stamp([month, day, year, hour, minute, second]: [u32; 6]) -> String {
+    format!(
+        "{month}-{day}-{:02} {hour:02}:{minute:02}:{second:02}",
+        year % 100
+    )
+}
+
+/// The viewer's first name for the knock-knock, from the account's full
+/// name (`full`: "Ada Lovelace", or "Lovelace, Ada" as company accounts often
+/// have it), or "Neo": when there is none; when it holds anything but plain
+/// letters (hyphen and apostrophe allowed), since the trace's font is ASCII
+/// and a name with its accents dropped is misspelt; when it is a generic
+/// account name ("User", "Admin", ...); or when it is longer than
+/// [`NAME_MAX`]. The first letter is capitalised.
+pub fn greeting_name(full: Option<&str>) -> String {
+    const GENERIC: [&str; 9] = [
+        "user",
+        "admin",
+        "administrator",
+        "owner",
+        "guest",
+        "default",
+        "test",
+        "root",
+        "pc",
+    ];
+    let neo = || "Neo".to_string();
+    let Some(full) = full.map(str::trim).filter(|f| !f.is_empty()) else {
+        return neo();
+    };
+    let given = full.split_once(',').map_or(full, |(_, first)| first.trim());
+    let Some(first) = given.split_whitespace().next() else {
+        return neo();
+    };
+    let plain = first.len() <= NAME_MAX
+        && first.starts_with(|c: char| c.is_ascii_alphabetic())
+        && first
+            .chars()
+            .all(|c| c.is_ascii_alphabetic() || c == '-' || c == '\'');
+    if !plain || GENERIC.iter().any(|g| first.eq_ignore_ascii_case(g)) {
+        return neo();
+    }
+    let mut name = first.to_string();
+    name[..1].make_ascii_uppercase();
+    name
+}
+
 mod salt {
     pub const OFFSET: u32 = 101;
     pub const NUMBER: u32 = 102;
@@ -219,6 +413,109 @@ mod tests {
             primary,
             failure_chance,
         }
+    }
+
+    #[test]
+    fn the_greeting_is_a_plain_first_name_or_neo() {
+        let g = |full: &str| greeting_name(Some(full));
+        assert_eq!(g("Ada Lovelace"), "Ada");
+        assert_eq!(g("ada"), "Ada");
+        assert_eq!(g("Lovelace, Ada"), "Ada");
+        assert_eq!(g("Mary-Jane Watson"), "Mary-Jane");
+        assert_eq!(g("O'Brien"), "O'Brien");
+        assert_eq!(greeting_name(None), "Neo");
+        for neo in [
+            "",
+            "   ",
+            "José García",
+            "Zoë",
+            "Алекс",
+            "李",
+            "User",
+            "ADMIN",
+            "Owner",
+            "123",
+            "-Ann",
+            "Maximilianusss",
+            "Lovelace,",
+        ] {
+            assert_eq!(g(neo), "Neo", "{neo:?}");
+        }
+    }
+
+    #[test]
+    fn the_intro_types_each_line_on_a_cleared_screen() {
+        let intro = Intro::new("Ada", FILM_CALL);
+        let blank = |style, cursor| IntroScreen {
+            line: String::new(),
+            shown: 0,
+            style,
+            cursor,
+        };
+        assert_eq!(intro.at(0.0), Some(blank(Style::Neo, false)));
+        // Typed one character at a time; each line ends whole and held;
+        // the last knock-knock line appears at once; then it is over.
+        let mut last: Option<IntroScreen> = None;
+        let mut seen = Vec::new();
+        let end = intro.duration();
+        let mut t = 0.0;
+        while t < end {
+            let now = intro.at(t).expect("still running");
+            if let Some(last) = &last
+                && last.line == now.line
+            {
+                assert!(now.shown >= last.shown, "typing never goes back");
+            }
+            if now.style == Style::Neo {
+                assert!(!now.cursor, "no cursor on Neo's screen");
+            } else if now.shown < now.line.len() {
+                assert!(now.cursor, "the cursor is solid while typing");
+            }
+            if seen.last() != Some(&now.line) {
+                seen.push(now.line.clone());
+            }
+            last = Some(now);
+            t += 0.005;
+        }
+        let lines = [
+            "",
+            "Wake up, Ada...",
+            "The Matrix has you...",
+            "Follow the white rabbit.",
+            "Knock, knock, Ada.",
+            "",
+            "Call trans opt: received. 2-19-98 13:24:18 REC:Log>",
+            "Trace program: running",
+        ];
+        assert_eq!(seen, lines);
+        let knock_end: f32 = KNOCK_LEAD
+            + lines[1..5]
+                .iter()
+                .zip(KNOCK_TYPE)
+                .map(|(l, per)| l.len() as f32 * per + KNOCK_HOLD)
+                .sum::<f32>();
+        let knock = intro.at(knock_end - 0.5).unwrap();
+        assert_eq!(
+            (knock.line.as_str(), knock.shown),
+            (lines[4], lines[4].len())
+        );
+        // The cursor alone, blinking: on, then off a third of a second on.
+        assert_eq!(
+            intro.at(knock_end + 0.1),
+            Some(blank(Style::Terminal, true))
+        );
+        assert_eq!(
+            intro.at(knock_end + 0.45),
+            Some(blank(Style::Terminal, false))
+        );
+        assert_eq!(intro.at(end + 0.01), None);
+        assert!((18.0..21.0).contains(&end), "{end}");
+    }
+
+    #[test]
+    fn the_call_time_prints_as_the_films() {
+        assert_eq!(call_stamp(FILM_CALL), "2-19-98 13:24:18");
+        assert_eq!(call_stamp([12, 3, 2026, 9, 5, 0]), "12-3-26 09:05:00");
     }
 
     #[test]

@@ -9,6 +9,7 @@ mod configure;
 mod power;
 mod present;
 mod priority;
+mod viewer;
 
 use std::time::Instant;
 
@@ -152,6 +153,7 @@ fn bench(cli: &Cli, settings: &Settings, frames: u32) -> Result<()> {
         scale: 1.0,
         grid: world.grid(&preset),
         fade: 1.0,
+        fall: 1.0,
         screen: 0,
         primary: true,
         screens: 1,
@@ -213,6 +215,8 @@ fn dump(cli: &Cli, settings: &Settings, path: &std::path::Path) -> Result<()> {
             scale,
             grid,
             fade: 1.0,
+            // The fall-in shows (it lasts the first seconds); the fade not.
+            fall: matrix_dreams_core::fall_in(std::time::Duration::from_secs_f64(cli.seconds)),
             screen: i as u32,
             primary: i == world.reference,
             screens: world.screens.len() as u32,
@@ -353,6 +357,7 @@ fn record(cli: &Cli, settings: &Settings, path: &std::path::Path) -> Result<()> 
                 grid: world.grid(&preset),
                 // Videos open the way the saver does, up from black.
                 fade: matrix_dreams_core::fade_in(std::time::Duration::from_secs_f32(time)),
+                fall: matrix_dreams_core::fall_in(std::time::Duration::from_secs_f32(time)),
                 screen: k as u32,
                 primary: k == world.reference,
                 screens: world.screens.len() as u32,
@@ -463,19 +468,23 @@ fn main() -> Result<()> {
         Mode::Dump { path } => dump(&cli, &settings, &path),
         Mode::Record { path } => record(&cli, &settings, &path),
         Mode::Bench(frames) => bench(&cli, &settings, frames),
-        mode => app::run(app::Options {
-            mode,
-            film: settings.film,
-            look: settings.look,
-            settings: settings.clone(),
-            tune: cli.tune.clone(),
-            seed: cli.seed(),
-            exit_after: cli.exit_after(),
-            snapshot_after: cli.snapshot_after(),
-            size: cli.size,
-            smoothness: settings.smoothness,
-            fixed_fps: cli.fps,
-            monitors: settings.monitors.clone(),
-        }),
+        mode => {
+            // Renders and recordings keep the film's "Neo" and call time.
+            viewer::set();
+            app::run(app::Options {
+                mode,
+                film: settings.film,
+                look: settings.look,
+                settings: settings.clone(),
+                tune: cli.tune.clone(),
+                seed: cli.seed(),
+                exit_after: cli.exit_after(),
+                snapshot_after: cli.snapshot_after(),
+                size: cli.size,
+                smoothness: settings.smoothness,
+                fixed_fps: cli.fps,
+                monitors: settings.monitors.clone(),
+            })
+        }
     }
 }

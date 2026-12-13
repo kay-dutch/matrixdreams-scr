@@ -178,18 +178,19 @@ impl Dialog {
         unsafe { SendMessageW(self.effects, BM_GETCHECK, 0, 0) as usize == CHECKED }
     }
 
-    /// The effects controls only where the chosen variation has effects
-    /// (the trace program and the corridor have none); the frequency only
-    /// with effects on.
+    /// The effects switch only where the chosen variation has effects (the
+    /// trace's are its intro; the corridor has none); the frequency only
+    /// with timed effects, switched on.
     fn update_effects(&self) {
         // SAFETY: a live combo box of this dialog.
         let index = unsafe { SendMessageW(self.variation, CB_GETCURSEL, 0, 0) }.max(0) as usize;
         let (film, look) = VARIATIONS.get(index).copied().unwrap_or(VARIATIONS[0]);
-        let has = film.preset_in(look).effects;
+        let preset = film.preset_in(look);
+        let (has, timed) = (preset.has_effects(), preset.effects);
         // SAFETY: live controls of this dialog.
         unsafe {
             EnableWindow(self.effects, i32::from(has));
-            EnableWindow(self.frequency, i32::from(has && self.effects_on()));
+            EnableWindow(self.frequency, i32::from(timed && self.effects_on()));
         }
     }
 

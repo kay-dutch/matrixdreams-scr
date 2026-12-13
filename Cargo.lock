@@ -925,7 +925,7 @@ dependencies = [
 
 [[package]]
 name = "matrix-dreams-core"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "objc2-foundation 0.3.2",
  "serde",
@@ -937,7 +937,7 @@ dependencies = [
 
 [[package]]
 name = "matrix-dreams-gpu"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -950,10 +950,11 @@ dependencies = [
 
 [[package]]
 name = "matrix-dreams-saver"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "cc",
+ "libc",
  "matrix-dreams-core",
  "matrix-dreams-gpu",
  "objc2 0.6.5",
@@ -971,7 +972,7 @@ dependencies = [
 
 [[package]]
 name = "matrix-dreams-scr"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "clap",

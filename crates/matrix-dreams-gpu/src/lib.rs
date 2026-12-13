@@ -6,7 +6,7 @@ pub mod gpu;
 pub mod render;
 
 pub use gpu::{Gpu, instance};
-pub use render::{DUMP_FORMAT, Frame, Offscreen, Renderer, render_to_rgba};
+pub use render::{DUMP_FORMAT, Frame, Offscreen, Renderer, render_to_rgba, set_viewer};
 
 /// Write RGBA8 rows as a PNG.
 pub fn write_png(

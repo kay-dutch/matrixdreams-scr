@@ -18,6 +18,7 @@ wgpu.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+libc = "0.2"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSGeometry", "NSCoder", "NSDate", "NSString", "NSArray", "NSEnumerator", "NSURL", "NSNotification", "NSDistributedNotificationCenter", "NSDictionary", "NSValue", "NSRunLoop", "NSObjCRuntime"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSResponder", "NSGraphicsContext", "NSGraphics", "NSColor", "NSWindow", "NSPanel", "NSScreen", "NSButton", "NSControl", "NSCell", "NSButtonCell", "NSPopUpButton", "NSMenu", "NSTextField", "NSUserInterfaceValidation", "NSBitmapImageRep", "NSImageRep", "NSGraphics", "NSWorkspace", "NSFont", "NSText", "NSRunningApplication", "objc2-core-foundation", "objc2-quartz-core"] }

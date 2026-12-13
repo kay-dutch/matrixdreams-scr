@@ -12,7 +12,7 @@ use matrix_dreams_core::figure;
 use matrix_dreams_core::film::{Change, GlyphSet, Preset};
 use matrix_dreams_core::flight;
 use matrix_dreams_core::title;
-use matrix_dreams_core::trace::{FLICKER, Trace};
+use matrix_dreams_core::trace::{FILM_CALL, FLICKER, Intro, Style, Trace};
 use matrix_dreams_core::world::Grid;
 use wgpu::util::DeviceExt;
 
@@ -51,6 +51,10 @@ pub struct Frame {
     pub grid: Grid,
     /// Overall brightness, 0 to 1 (for fades).
     pub fade: f32,
+    /// How far the rain has fallen in from black, 0 to 1
+    /// (`matrix_dreams_core::fall_in`): in looks that fall in
+    /// (`Preset::fall_in`) it stands for `fade`.
+    pub fall: f32,
     /// Which screen this is (its index in the world): screens run their
     /// own traces.
     pub screen: u32,
@@ -164,7 +168,40 @@ struct TraceUniform {
     flicker: f32,
     /// The wipe drawing the field, in columns (`TraceState::reveal`).
     reveal: f32,
-    _pad: u32,
+    /// The intro (`Intro`): characters of `intro_line` typed.
+    intro_shown: u32,
+    /// The intro's look: 0 none (the trace runs), 1 Neo's screen, 2 the
+    /// terminal.
+    intro: u32,
+    /// 1: the terminal's block cursor lit.
+    cursor: u32,
+    /// The intro's line, ASCII, four characters to a word, low byte first.
+    intro_line: [[u32; 4]; 4],
+}
+
+/// The trace look's intro, set by the program at each start
+/// (`set_viewer`); with "Neo" and the film's call time when unset (renders,
+/// recordings).
+static INTRO: std::sync::RwLock<Option<Intro>> = std::sync::RwLock::new(None);
+
+/// Set whom the trace look's intro greets (see
+/// `matrix_dreams_core::trace::greeting_name`) and when its call came in
+/// (month, day, year, hour, minute, second: the saver's start).
+pub fn set_viewer(name: &str, call: [u32; 6]) {
+    let intro = Intro::new(name, call);
+    *INTRO
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(intro);
+}
+
+fn with_intro<R>(f: impl FnOnce(&Intro) -> R) -> R {
+    static FILM: std::sync::OnceLock<Intro> = std::sync::OnceLock::new();
+    let live = INTRO
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(live
+        .as_ref()
+        .unwrap_or_else(|| FILM.get_or_init(|| Intro::new("Neo", FILM_CALL))))
 }
 
 /// A bloom pass's uniforms (see `shaders/bloom.wgsl`).
@@ -1099,6 +1136,21 @@ impl Renderer {
         frame: &Frame,
         target: &wgpu::TextureView,
     ) {
+        if preset.fall_in {
+            // The rain falls in from black, as the showcase's next look
+            // rains in over the last.
+            let frame = Frame {
+                fade: 1.0,
+                ..*frame
+            };
+            if frame.fall < 1.0 {
+                self.clear(gpu, target);
+                self.render_onto(gpu, preset, &frame, target, Some(frame.fall));
+            } else {
+                self.render_onto(gpu, preset, &frame, target, None);
+            }
+            return;
+        }
         self.render_onto(gpu, preset, frame, target, None);
     }
 
@@ -1411,13 +1463,31 @@ impl Renderer {
         failure_chance: f32,
         atlas_width: u32,
     ) {
+        // The intro first (with effects on), on the primary screen, the
+        // others empty; the traces start once it is over.
+        let (screen, lead) = if preset.intro {
+            with_intro(|i| (i.at(frame.time), i.duration()))
+        } else {
+            (None, 0.0)
+        };
         let state = Trace {
             seed: frame.seed,
             screen: frame.screen,
             primary: frame.primary,
             failure_chance: failure_chance / frame.screens.max(1) as f32,
         }
-        .at(frame.time);
+        .at((frame.time - lead).max(0.0));
+        let mut intro_line = [[0u32; 4]; 4];
+        let (mut intro_shown, mut cursor) = (0, 0);
+        if let Some(s) = &screen
+            && frame.primary
+        {
+            for (i, b) in s.line.bytes().take(64).enumerate() {
+                intro_line[i / 16][(i / 4) % 4] |= u32::from(b) << (8 * (i % 4));
+            }
+            intro_shown = s.shown.min(64) as u32;
+            cursor = u32::from(s.cursor);
+        }
         let pack = |digits: &[u8]| {
             digits
                 .iter()
@@ -1456,7 +1526,13 @@ impl Renderer {
             stroke: preset.stroke,
             flicker: FLICKER,
             reveal: state.reveal,
-            _pad: 0,
+            intro_shown,
+            intro: screen.map_or(0, |s| match s.style {
+                Style::Neo => 1,
+                Style::Terminal => 2,
+            }),
+            cursor,
+            intro_line,
         };
         gpu.queue
             .write_buffer(&self.trace_uniform, 0, bytemuck::bytes_of(&uniform));
