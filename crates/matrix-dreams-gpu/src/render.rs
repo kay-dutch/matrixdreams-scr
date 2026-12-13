@@ -33,6 +33,9 @@ const LEVELS: usize = 5;
 /// Whether the corridor's figure is drawn from the rotoscoped atlas
 /// (`assets/figure/woman_sdf.png`) rather than the procedural silhouette.
 const FIGURE_FROM_ATLAS: bool = true;
+/// Bloom strength on Neo's screen in the trace's intro (measured on the
+/// film: a halo of a few pixels, fading to 3 % of the letters).
+const NEO_BLOOM: f32 = 0.3;
 /// Entries in the palette lookup texture.
 const LUT_SIZE: usize = 256;
 
@@ -1203,9 +1206,15 @@ impl Renderer {
                 *out = [b.depth, b.offset[0], b.offset[1], b.alpha];
             }
         }
+        // Neo's screen in the trace's intro: his monitor's letters barely
+        // glow, unlike the trace's digits; it is all that is on the screen.
+        let neo_screen =
+            preset.intro && with_intro(|i| i.at(frame.time)).is_some_and(|s| s.style == Style::Neo);
         // Bloom levels: the preset's, but all of them while flying (the
         // widest show a little on near heads); flat, the flight is the rain.
-        let levels = if preset.flight && flight.reveal > 0.0 {
+        let levels = if neo_screen {
+            3
+        } else if preset.flight && flight.reveal > 0.0 {
             LEVELS
         } else {
             // At least three: the composite always reads levels 0 to 2.
@@ -1342,10 +1351,14 @@ impl Renderer {
         let post = PostUniform {
             head: preset.head_color,
             head_intensity: preset.head_intensity,
-            strength: preset.bloom_strength,
+            strength: if neo_screen {
+                NEO_BLOOM
+            } else {
+                preset.bloom_strength
+            },
             dither: preset.dither,
             time: frame.time,
-            head_glow: preset.head_glow,
+            head_glow: if neo_screen { 1.0 } else { preset.head_glow },
             trail_glow: preset.trail_glow,
             soften: preset.crt.map_or(0.0, |c| c.soft),
             // The corridor's B channel is the figure's red dress.

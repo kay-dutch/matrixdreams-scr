@@ -252,12 +252,12 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if (u.intro == 1u) {
         // Neo's screen, a twelfth of the width in and a fifth down, bold
         // letters each about a sixtieth of the width wide (shorter on a
-        // wide, low screen): pale mint, the heads' colour (G), with their
-        // soft green glow.
+        // wide, low screen): pale mint, the heads' colour (G), barely
+        // glowing (the renderer turns the bloom down: `NEO_BLOOM`).
         let ch = min(0.031 * u.size.x, 0.055 * u.size.y);
         let size = vec2<f32>(ADVANCE * ch, FILM_TALL * ch);
-        let k = intro_text(pos.xy, vec2<f32>(0.083, 0.2) * u.size, size, -0.3).x * u.fade;
-        return vec4<f32>(0.0, 0.3 * k, 0.0, 0.0);
+        let k = intro_text(pos.xy, vec2<f32>(0.083, 0.2) * u.size, size, -0.8).x * u.fade;
+        return vec4<f32>(0.0, 0.5 * k, 0.0, 0.0);
     }
     if (u.intro == 2u) {
         // The trace program's terminal, green as the digits, in letters as
