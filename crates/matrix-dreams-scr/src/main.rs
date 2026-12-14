@@ -124,6 +124,7 @@ fn layers_at(
             let frame = Frame {
                 time: l.time,
                 title: l.title,
+                ripple: l.ripple,
                 grid: world.grid(&preset),
                 ..base
             };
@@ -161,6 +162,7 @@ fn bench(cli: &Cli, settings: &Settings, frames: u32) -> Result<()> {
         z0: world.eye().1,
         main: world.main_centre(),
         title: None,
+        ripple: None,
         desk: [rect.x, rect.y, rect.w, rect.h],
     };
     // Warm up: pipelines, the GPU's clocks.
@@ -224,6 +226,7 @@ fn dump(cli: &Cli, settings: &Settings, path: &std::path::Path) -> Result<()> {
             z0: world.eye().1,
             main: world.main_centre(),
             title: None,
+            ripple: None,
             desk: {
                 let b = world.bounds();
                 [b.x, b.y, b.w, b.h]
@@ -366,6 +369,7 @@ fn record(cli: &Cli, settings: &Settings, path: &std::path::Path) -> Result<()> 
                 z0: world.eye().1,
                 main: world.main_centre(),
                 title: None,
+                ripple: None,
                 desk: [bounds.x, bounds.y, bounds.w, bounds.h],
             };
             let layers = layers_at(settings, cli.tune.as_deref(), &world, frame);

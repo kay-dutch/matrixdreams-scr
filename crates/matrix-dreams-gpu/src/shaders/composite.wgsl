@@ -15,6 +15,7 @@ struct Post {
     levels: f32,             // bloom levels computed this frame (3 or 5); the rest are left out
     wipe: vec4<f32>,         // a look raining in over another: progress 0..1 (< 0: none), column width, cell height (px), seed
     wipe2: vec4<f32>,        // the screen on the desk: x, y from the desk's top, the desk's height (px), -
+    wave: vec4<f32>,         // the title's ripple: band centre y (px from the desk's top), shift, wave length, band half height (px); shift 0: none
 };
 
 fn wipe_hash(x: u32) -> f32 {
@@ -72,18 +73,34 @@ fn level(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_composite(i: Out) -> @location(0) vec4<f32> {
-    var primary = textureLoad(rain, vec2<i32>(i.pos.xy), 0);
+    // The title's ripple, as through 1's opening logos: inside a soft band
+    // rising through the desk the picture bends sideways in waves, and a
+    // faint light runs along the band.
+    var at = i.pos.xy;
+    var uv = i.uv;
+    var streak = 0.0;
+    if (post.wave.y > 0.0) {
+        let y = i.pos.y + post.wipe2.y;
+        let k = (y - post.wave.x) / post.wave.w;
+        let band = exp(-k * k);
+        let dx = post.wave.y * band * sin(6.2831853 * y / post.wave.z - 2.5 * post.time);
+        let size = vec2<f32>(textureDimensions(rain));
+        at.x = clamp(at.x + dx, 0.0, size.x - 1.0);
+        uv.x += dx / size.x;
+        streak = band;
+    }
+    var primary = textureLoad(rain, vec2<i32>(at), 0);
     // Each level read once; the widest two only when computed this frame.
-    let b0 = level(bloom0, i.uv);
-    let b1 = level(bloom1, i.uv);
-    let b2 = level(bloom2, i.uv);
+    let b0 = level(bloom0, uv);
+    let b1 = level(bloom1, uv);
+    let b2 = level(bloom2, uv);
     var b3 = vec4<f32>(0.0);
     var b4 = vec4<f32>(0.0);
     if (post.levels > 3.5) {
-        b3 = level(bloom3, i.uv);
+        b3 = level(bloom3, uv);
     }
     if (post.levels > 4.5) {
-        b4 = level(bloom4, i.uv);
+        b4 = level(bloom4, uv);
     }
     if (post.soften > 0.0) {
         // A CRT's soft focus: the bloom's first two levels are blurred,
@@ -108,6 +125,7 @@ fn fs_composite(i: Out) -> @location(0) vec4<f32> {
     // the characters there glow, nothing else changes.
     let glow = b1.a + b2.a;
     b.r += 1.6 * glow;
+    b.r += 0.08 * streak;
     var alpha = 1.0;
     if (post.wipe.x >= 0.0) {
         // The showcase's change (and the start, and the rain renewing):

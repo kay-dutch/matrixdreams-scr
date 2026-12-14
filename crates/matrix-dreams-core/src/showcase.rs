@@ -49,6 +49,15 @@ pub fn round() -> f32 {
     stages().map(|(_, look)| length(look)).sum()
 }
 
+/// The ripple when 1's rain starts (`since` seconds ago), as it does at
+/// the start of 1 (its opening logos): once the rain has come in (the
+/// change or the fall-in from black, [`CHANGE`]), it rises through the
+/// picture over `title::WAVE`; how far, 0 to 1, or `None`.
+pub fn ripple_after(since: f32) -> Option<f32> {
+    let s = (since - CHANGE) / crate::title::WAVE;
+    (0.0..1.0).contains(&s).then_some(s)
+}
+
 /// One look to draw, on its own clock.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layer {
@@ -63,6 +72,10 @@ pub struct Layer {
     /// Seconds into the title, while it shows over this layer (the
     /// showcase's start; see `title.rs`).
     pub title: Option<f32>,
+    /// The ripple (as through 1's opening logos, see `title::wave_at`)
+    /// rising through this layer: how far, 0 to 1. Under the title at the
+    /// start, and each time a round comes back to the first look.
+    pub ripple: Option<f32>,
 }
 
 /// What to draw at `t` seconds into the showcase: one layer, or during a
@@ -84,14 +97,24 @@ pub fn layers(t: f32) -> Vec<Layer> {
         time: clock_start(look) + local,
         alpha: 1.0,
         title: None,
+        ripple: None,
     };
-    // The very first look starts on its own, the title over it.
+    // The very first look starts on its own, the title over it, the ripple
+    // rising through both while it holds.
     if k == 0 && rounds == 0.0 {
         let title = (t < crate::title::DURATION).then_some(t);
-        return vec![Layer { title, ..new }];
+        let ripple = crate::title::wave_at(t);
+        return vec![Layer {
+            title,
+            ripple,
+            ..new
+        }];
     }
     if local >= CHANGE {
-        return vec![new];
+        // Back at the first look (1's rain) on a later round: the ripple
+        // again, once the change into it is done.
+        let ripple = if k == 0 { ripple_after(local) } else { None };
+        return vec![Layer { ripple, ..new }];
     }
     let (old_film, old_look) = stages[(k + stages.len() - 1) % stages.len()];
     let old = Layer {
@@ -100,6 +123,7 @@ pub fn layers(t: f32) -> Vec<Layer> {
         time: clock_start(old_look) + length(old_look) + local,
         alpha: 1.0,
         title: None,
+        ripple: None,
     };
     // The new look rains in over the old; its alpha is the change's
     // progress.
@@ -115,6 +139,38 @@ pub fn layers(t: f32) -> Vec<Layer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ripple_rises_at_the_start_and_on_each_return_to_the_first_look() {
+        let first = stages().next().unwrap();
+        let mut runs = Vec::new();
+        let mut was = false;
+        let mut i = 0;
+        while (i as f32) * 0.05 < 3.0 * round() {
+            let t = i as f32 * 0.05;
+            let ls = layers(t);
+            let rippling: Vec<&Layer> = ls.iter().filter(|l| l.ripple.is_some()).collect();
+            // Only ever in one layer, the first look's, alone on screen.
+            assert!(rippling.len() <= 1);
+            if let Some(l) = rippling.first() {
+                assert_eq!((l.film, l.look), first, "{t}");
+                assert_eq!(ls.len(), 1, "{t}");
+            }
+            let now = !rippling.is_empty();
+            if now && !was {
+                runs.push(t);
+            }
+            was = now;
+            i += 1;
+        }
+        // Once under the title, then once a round after the change back in.
+        assert_eq!(runs.len(), 3, "{runs:?}");
+        assert!((runs[0] - crate::title::APPEAR).abs() < 0.06);
+        for (n, t) in runs[1..].iter().enumerate() {
+            let expect = (n + 1) as f32 * round() + CHANGE;
+            assert!((t - expect).abs() < 0.06, "{t} vs {expect}");
+        }
+    }
 
     #[test]
     fn every_look_once_a_round_starting_and_ending_on_the_first() {
@@ -137,6 +193,8 @@ mod tests {
                 time: 0.0,
                 alpha: 1.0,
                 title: Some(0.0),
+                // It starts once the title has appeared.
+                ripple: None,
             }]
         );
         // After a round, the last look changes back into the first.

@@ -3,19 +3,26 @@
 //! into [`BANDS`] horizontal bands, each shifted a little sideways, as if
 //! broken. It holds still, then flies toward the eye as one piece, the
 //! broken shape unchanged, rising as it comes, and passes over the viewer
-//! out of sight, leaving the rain. Plain motion, nothing wavering.
+//! out of sight, leaving the rain. Its own motion is plain: no wobble
+//! of its own (the ripple below runs through the picture, not the title).
 //!
 //! A pure function of the time, like the rest; depths and offsets are in
 //! units of `z0` (see `flight.rs`), the title centred on the main screen
 //! (where its viewer sits; the desktop's centre can be the gap between two
 //! screens), growing across the others as it comes.
+//!
+//! While it holds, a ripple rises through the desk once, bottom to top, as
+//! through the studio logos at the start of 1 (the lot, 3.7-5.7 s, where
+//! the bands cross sideways): a soft band in which the picture, title and
+//! rain alike, bends sideways in waves.
 
 /// Horizontal bands the title is cut into.
 pub const BANDS: usize = 4;
 /// Seconds it takes to appear.
 pub const APPEAR: f32 = 1.5;
-/// When it starts toward the eye.
-pub const FLY: f32 = 3.5;
+/// When it starts toward the eye: after it has held for the ripple
+/// ([`WAVE`]).
+pub const FLY: f32 = APPEAR + WAVE;
 /// Seconds it takes to pass the eye.
 pub const FLIGHT: f32 = 3.0;
 /// Seconds from the title's start to its end.
@@ -27,6 +34,27 @@ pub const NEAREST: f32 = 0.05;
 /// Each band's sideways shift, top first, in `z0`: the broken look, small
 /// enough to read easily.
 pub const SHIFTS: [f32; BANDS] = [-0.0045, 0.003, -0.002, 0.004];
+/// Seconds the ripple takes to rise through the desk: the whole hold, from
+/// fully shown to the start of the flight (the film's crossed in 2 s; this
+/// one slower, for calm).
+pub const WAVE: f32 = 4.0;
+/// The ripple's size, in `z0` (the reference screen's width), measured on
+/// the film's frames: the picture shifts sideways by up to 1.5 % of the
+/// width, in waves 40 % of the height long (16:9), inside a band about a
+/// fifth of the width (its half width here).
+pub const WAVE_SHIFT: f32 = 0.015;
+/// See [`WAVE_SHIFT`].
+pub const WAVE_LENGTH: f32 = 0.225;
+/// See [`WAVE_SHIFT`].
+pub const WAVE_BAND: f32 = 0.1;
+
+/// How far the ripple has risen through the desk `t` seconds after the
+/// title starts, 0 (below its bottom) to 1 (above its top); `None` before
+/// and after.
+pub fn wave_at(t: f32) -> Option<f32> {
+    let s = (t - APPEAR) / WAVE;
+    (0.0..1.0).contains(&s).then_some(s)
+}
 
 /// One band of the title at one moment.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,6 +93,27 @@ pub fn at(t: f32) -> Option<[Band; BANDS]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ripple_crosses_once_while_the_title_holds() {
+        assert_eq!(wave_at(APPEAR - 0.01), None);
+        assert_eq!(wave_at(APPEAR), Some(0.0));
+        assert_eq!(wave_at(FLY), None);
+        let mut last = -1.0;
+        for i in 0..100 {
+            let t = APPEAR + WAVE * i as f32 / 100.0;
+            let s = wave_at(t).expect("under way");
+            assert!(s > last);
+            last = s;
+            // The title stands whole meanwhile.
+            assert!(
+                at(t)
+                    .unwrap()
+                    .iter()
+                    .all(|b| b.alpha == 1.0 && b.depth == 1.0)
+            );
+        }
+    }
 
     #[test]
     fn appears_broken_holds_and_flies_as_one() {

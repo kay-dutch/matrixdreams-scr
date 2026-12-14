@@ -181,6 +181,8 @@ impl Settings {
 
     /// What to draw `t` seconds after the start: the chosen look on the
     /// start's clock, or the showcase's layers (see `showcase::layers`).
+    /// 1's rain ripples once it has fallen in, wherever it starts
+    /// (`showcase::ripple_after`).
     pub fn layers(&self, t: f32) -> Vec<crate::showcase::Layer> {
         if self.look == Look::Showcase {
             crate::showcase::layers(t)
@@ -191,6 +193,11 @@ impl Settings {
                 time: t,
                 alpha: 1.0,
                 title: None,
+                ripple: if (self.film, self.look) == (Film::One, Look::Rain) {
+                    crate::showcase::ripple_after(t)
+                } else {
+                    None
+                },
             }]
         }
     }
@@ -334,6 +341,32 @@ mod tests {
             vec![true, false, false]
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn films_one_rain_ripples_once_it_has_fallen_in() {
+        let one = Settings {
+            film: Film::One,
+            look: Look::Rain,
+            ..Settings::default()
+        };
+        let ripple = |s: &Settings, t: f32| s.layers(t)[0].ripple;
+        assert_eq!(ripple(&one, crate::showcase::CHANGE - 0.1), None);
+        assert_eq!(ripple(&one, crate::showcase::CHANGE), Some(0.0));
+        assert!(ripple(&one, crate::showcase::CHANGE + 2.0).is_some());
+        assert_eq!(
+            ripple(&one, crate::showcase::CHANGE + crate::title::WAVE),
+            None
+        );
+        // Not the other looks or films.
+        for (film, look) in [(Film::Two, Look::Rain), (Film::One, Look::Operator)] {
+            let other = Settings {
+                film,
+                look,
+                ..Settings::default()
+            };
+            assert!((0..200).all(|i| ripple(&other, i as f32 * 0.1).is_none()));
+        }
     }
 
     #[test]

@@ -28,6 +28,9 @@ const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The title image's padding around the letters, in its pixels
 /// (`tools/make_title_atlas.py`).
 const TITLE_PAD: f32 = 32.0;
+/// The row where the title's letters end in that image (the script prints
+/// it): the bands cut the title above it; the subtitle below stays whole.
+const TITLE_ROWS: f32 = 217.5;
 /// Bloom pyramid levels.
 const LEVELS: usize = 5;
 /// Whether the corridor's figure is drawn from the rotoscoped atlas
@@ -78,6 +81,9 @@ pub struct Frame {
     /// Seconds into the showcase's title, while it shows (see
     /// `matrix_dreams_core::title`).
     pub title: Option<f32>,
+    /// The showcase's ripple rising through the picture, 0 to 1
+    /// (`showcase::Layer::ripple`).
+    pub ripple: Option<f32>,
     /// The main screen's centre, in world points (`World::main_centre`):
     /// where the title stands and flies from.
     pub main: [f64; 2],
@@ -238,6 +244,10 @@ struct PostUniform {
     /// The screen on the desk: x, y from the desk's top, the desk's height,
     /// in pixels; -.
     wipe2: [f32; 4],
+    /// The title's ripple (`title::wave_at`): its band's centre y (pixels
+    /// from the desk's top, as `wipe2.y`), the sideways shift, the wave's
+    /// length and the band's half height (pixels); a shift of 0: none.
+    wave: [f32; 4],
 }
 
 /// A glyph atlas on the GPU.
@@ -1364,7 +1374,12 @@ impl Renderer {
                 TITLE_PAD / self.shared.title_atlas.height.max(1) as f32,
                 title::WIDTH,
             ],
-            title1: [frame.main[0] as f32, frame.main[1] as f32, 0.0, 0.0],
+            title1: [
+                frame.main[0] as f32,
+                frame.main[1] as f32,
+                TITLE_ROWS / self.shared.title_atlas.height.max(1) as f32,
+                0.0,
+            ],
             title_bands,
             speed: [preset.speed_min, 0.0, 0.0, 0.0],
             layer_f,
@@ -1402,6 +1417,19 @@ impl Renderer {
                 (frame.desk[3] * frame.scale) as f32,
                 0.0,
             ],
+            wave: frame.ripple.map_or([0.0; 4], |s| {
+                // From just below the desk's bottom to just above its top.
+                let px = frame.scale as f32;
+                let z0 = frame.z0 as f32 * px;
+                let band = title::WAVE_BAND * z0;
+                let height = frame.desk[3] as f32 * px;
+                [
+                    height + 2.0 * band - s * (height + 4.0 * band),
+                    title::WAVE_SHIFT * z0,
+                    title::WAVE_LENGTH * z0,
+                    band,
+                ]
+            }),
             levels: levels as f32,
         };
         gpu.queue

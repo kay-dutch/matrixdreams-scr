@@ -419,6 +419,7 @@ impl State {
             z0: self.world.eye().1,
             main: self.world.main_centre(),
             title: None,
+            ripple: None,
             desk: {
                 let b = self.world.bounds();
                 [b.x, b.y, b.w, b.h]
@@ -434,6 +435,7 @@ impl State {
                 let frame = Frame {
                     time: l.time,
                     title: l.title,
+                    ripple: l.ripple,
                     grid: self.world.grid(&preset),
                     ..frame
                 };

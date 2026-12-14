@@ -618,6 +618,7 @@ impl App {
                 let frame = Frame {
                     time: l.time,
                     title: l.title,
+                    ripple: l.ripple,
                     grid: world.grid(&p),
                     ..base
                 };
@@ -643,6 +644,13 @@ impl App {
             z0: world.eye().1,
             main: world.main_centre(),
             title: None,
+            // 1's rain ripples once it has fallen in, after a start or a
+            // switch to it, as the saver's does (`Settings::layers`).
+            ripple: if (self.preset.film, self.options.look) == (Film::One, Look::Rain) {
+                showcase::ripple_after(self.switched.elapsed().as_secs_f32())
+            } else {
+                None
+            },
             desk: {
                 let b = world.bounds();
                 [b.x, b.y, b.w, b.h]
@@ -794,8 +802,10 @@ impl App {
                 screen.window.request_redraw();
                 return;
             }
+            // Hidden or not ready: wait for the next tick of the frame
+            // timer. Asking again at once spun a core at millions of
+            // requests a second while the window was hidden.
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                screen.window.request_redraw();
                 return;
             }
             wgpu::CurrentSurfaceTexture::Validation => {

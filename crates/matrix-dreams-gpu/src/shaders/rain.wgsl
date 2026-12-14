@@ -44,7 +44,7 @@ struct Rain {
     fig0: vec4<f32>,         // corridor figure: depth (z0), x (z0), walk phase, turn (0..1)
     fig1: vec4<f32>,         // corridor figure: alpha (0 = none), height (z0), hand on hip (0..1), atlas frame + 1 (0 = drawn)
     title0: vec4<f32>,       // title: shown (1/0), image height / width, padding / height, width (z0)
-    title1: vec4<f32>,       // title: its centre and eye, the main screen's centre (world points), -, -
+    title1: vec4<f32>,       // title: its centre and eye, the main screen's centre (world points); where the title's letters end (share of the image's height), -
     title_bands: array<vec4<f32>, 4>, // title bands, top first: depth (z0), offset x, y (z0), alpha
     speed: vec4<f32>,        // the slowest column's share of fall_speed, -, -, -
     // The flight's layers this frame (flight.rs `layers`), nearest first:
@@ -776,6 +776,7 @@ fn corridor(world: vec2<f32>, px_range: f32) -> vec2<f32> {
 // The showcase's title (matrix-dreams-core's `title.rs`): "Matrix Dreams" in
 // bands, each a plane at its own depth seen from the eye, as the flight's
 // layers are; the letters have depth, their sides darker than their faces.
+// Under it the subtitle, whole (not cut), moving as the title does.
 // The image is a distance field (`tools/make_title_atlas.py`): 2048 px
 // wide, 0.5 on the outline over a range of 16 px.
 const TITLE_IMAGE_W: f32 = 2048.0;
@@ -795,15 +796,25 @@ fn title(world: vec2<f32>) -> vec3<f32> {
     let width = u.title0.w * z0;
     let height = width * u.title0.y;
     let pad = u.title0.z;
+    let rows = u.title1.z;
     var out = vec3<f32>(0.0);
-    for (var k = 0u; k < TITLE_BANDS; k++) {
-        let b = u.title_bands[k];
+    // The title's bands, then the subtitle (k = TITLE_BANDS): the first
+    // band's depth, height and fade, no sideways shift.
+    for (var k = 0u; k <= TITLE_BANDS; k++) {
+        var b = u.title_bands[0];
+        var v0 = rows;
+        var v1 = 1.0;
+        if (k < TITLE_BANDS) {
+            b = u.title_bands[k];
+            // This band's share of the title's letters.
+            v0 = pad + (rows - pad) * f32(k) / f32(TITLE_BANDS);
+            v1 = pad + (rows - pad) * f32(k + 1u) / f32(TITLE_BANDS);
+        } else {
+            b.y = 0.0;
+        }
         if (b.w <= 0.0) {
             continue;
         }
-        // This band's share of the letters' height.
-        let v0 = pad + (1.0 - 2.0 * pad) * f32(k) / f32(TITLE_BANDS);
-        let v1 = pad + (1.0 - 2.0 * pad) * f32(k + 1u) / f32(TITLE_BANDS);
         // The face first, then the letters' depth behind it.
         for (var i = 0; i < TITLE_EXTRUDE; i++) {
             let q = b.x + TITLE_THICK * f32(i) / f32(TITLE_EXTRUDE - 1);
