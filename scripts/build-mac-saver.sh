@@ -83,8 +83,20 @@ if [ "$mode" = install ]; then
       echo "cleared the chooser's cached tile; quit and reopen System Settings to see the new one"
     fi
   done
+  # A running legacyScreenSaver keeps the bundle it loaded until it ends, and
+  # there can be several: one started before this install goes on drawing the
+  # old version (and ignores settings it does not know).  End them so the next
+  # start loads this one, but not under an open System Settings (see above).
+  # Matched by path: the name is longer than the 16 characters pgrep sees.
+  if pgrep -qf '/legacyScreenSaver( |$)'; then
+    if pgrep -xq "System Settings"; then
+      echo "System Settings is open, so the running saver processes were left alone;"
+      echo "quit it, then: killall legacyScreenSaver"
+    else
+      killall legacyScreenSaver 2>/dev/null || true
+      echo "ended the running legacyScreenSaver processes: the next start loads this build"
+    fi
+  fi
   echo "Open System Settings > Wallpaper > Screen Saver and pick Matrix Dreams."
   echo "Logs: ~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/Library/Logs/MatrixDreams/saver.log"
-  echo "If it was already selected, the legacyScreenSaver process may need a nudge:"
-  echo "  killall legacyScreenSaver 2>/dev/null; killall \"System Settings\" 2>/dev/null"
 fi
