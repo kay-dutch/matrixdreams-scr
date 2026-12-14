@@ -86,15 +86,21 @@ if [ "$mode" = install ]; then
   # A running legacyScreenSaver keeps the bundle it loaded until it ends, and
   # there can be several: one started before this install goes on drawing the
   # old version (and ignores settings it does not know).  End them so the next
-  # start loads this one, but not under an open System Settings (see above).
-  # Matched by path: the name is longer than the 16 characters pgrep sees.
+  # start loads this one, but only when this script is run by hand at a
+  # terminal (whoever types is not watching the saver; run unattended, it
+  # once ended the saver on the screen of someone watching it), and not
+  # under an open System Settings (see above).  Matched by path: the name is
+  # longer than the 16 characters pgrep sees.
   if pgrep -qf '/legacyScreenSaver( |$)'; then
     if pgrep -xq "System Settings"; then
       echo "System Settings is open, so the running saver processes were left alone;"
       echo "quit it, then: killall legacyScreenSaver"
-    else
+    elif [ -t 0 ]; then
       killall legacyScreenSaver 2>/dev/null || true
       echo "ended the running legacyScreenSaver processes: the next start loads this build"
+    else
+      echo "Not run from a terminal, so the running saver processes were left alone"
+      echo "(one may be on screen); when it is not: killall legacyScreenSaver"
     fi
   fi
   echo "Open System Settings > Wallpaper > Screen Saver and pick Matrix Dreams."
