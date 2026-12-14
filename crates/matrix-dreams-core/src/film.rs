@@ -69,7 +69,7 @@ impl Film {
     /// screens of its own so far; the others borrow 1's monitor.
     pub fn preset_in(self, look: Look) -> Preset {
         let preset = self.preset();
-        match look {
+        let mut preset = match look {
             Look::Rain => preset,
             Look::Operator => preset.on_operator_screen(),
             Look::Trace => preset.as_trace(crate::trace::FAILURE_CHANCE),
@@ -93,7 +93,11 @@ impl Film {
             // The showcase draws other looks (`showcase::layers`); where
             // one preset is asked for, the film's rain.
             Look::Showcase => preset,
-        }
+        };
+        // The rain renews now and then in the flat looks only (an
+        // effect: see `effects::Kind::Renew`).
+        preset.renew = matches!(look, Look::Rain | Look::Operator);
+        preset
     }
 
     /// How the rain looks in this film.
@@ -466,6 +470,9 @@ pub struct Preset {
     /// The trace's digits: changes per second of each (`trace::FLICKER`
     /// at the films' speed).
     pub flicker: f32,
+    /// Whether the rain renews now and then, as one of the effects
+    /// (`effects::Kind::Renew`): the flat looks, Rain and Operator.
+    pub renew: bool,
 }
 
 impl Preset {
@@ -531,6 +538,7 @@ impl Preset {
             intro: false,
             fall_in: true,
             flicker: crate::trace::FLICKER,
+            renew: false,
             flight: false,
             endless: false,
             golden: false,
@@ -600,6 +608,7 @@ impl Preset {
             intro: false,
             fall_in: true,
             flicker: crate::trace::FLICKER,
+            renew: false,
             flight: false,
             endless: false,
             golden: false,
@@ -666,6 +675,7 @@ impl Preset {
             intro: false,
             fall_in: true,
             flicker: crate::trace::FLICKER,
+            renew: false,
             flight: false,
             endless: false,
             golden: false,
@@ -1126,7 +1136,15 @@ mod tests {
     #[test]
     fn operator_screens() {
         let rain = Film::One.preset_in(Look::Rain);
-        assert_eq!(rain, Film::One.preset());
+        // The film's rain, renewing now and then.
+        assert!(rain.renew);
+        assert_eq!(
+            Preset {
+                renew: false,
+                ..rain.clone()
+            },
+            Film::One.preset()
+        );
         assert!(rain.crt.is_none());
         let op = Film::One.preset_in(Look::Operator);
         let crt = op.crt.expect("a monitor");

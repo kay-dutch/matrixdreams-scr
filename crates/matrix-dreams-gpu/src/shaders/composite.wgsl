@@ -108,6 +108,32 @@ fn fs_composite(i: Out) -> @location(0) vec4<f32> {
     // the characters there glow, nothing else changes.
     let glow = b1.a + b2.a;
     b.r += 1.6 * glow;
+    var alpha = 1.0;
+    if (post.wipe.x >= 0.0) {
+        // The showcase's change (and the start, and the rain renewing):
+        // the new look rains down over the old one, column by column, each
+        // column's front starting at its own moment and falling from the
+        // desk's top to its bottom, led by a head: the new look's own glyph
+        // at the front, drawn as a head (G, below), as a drop leads with a
+        // bright glyph. Above the front the new look, below it still the
+        // old; only the head's glyph, not its black, covers the old.
+        let x = i.pos.x + post.wipe2.x;
+        let y = i.pos.y + post.wipe2.y;
+        let cell = post.wipe.z;
+        let c = u32(max(floor(x / post.wipe.y), 0.0));
+        let delay = 0.5 * wipe_hash(c ^ u32(post.wipe.w));
+        let p = clamp((post.wipe.x - delay) / 0.5, 0.0, 1.0);
+        let front = p * (post.wipe2.z + 6.0 * cell) - 3.0 * cell;
+        alpha = 1.0 - smoothstep(front - 1.5 * cell, front, y);
+        let d = (y - front) / cell;
+        let lead = exp(-d * d) * step(1.0e-4, p) * (1.0 - step(0.9999, p));
+        // The glyph's own shape (its brightness before the palette).
+        let glyph = clamp(max(primary.r, primary.g) * 2.5, 0.0, 1.0);
+        b.g = max(b.g, glyph * lead);
+        // Its halo, as a head's: the glyph's blur through the palette.
+        b.r = max(b.r, min(b.r + 0.6 * lead * clamp(b0.r + b0.g, 0.0, 1.0), 0.6));
+        alpha = max(alpha, lead * glyph);
+    }
     // Heads carry a larger halo, green like the film's: their extra bloom
     // goes through the palette, so the white core keeps its shape.
     // Capped at the trail's level (0.6): the halo stays green and never
@@ -127,24 +153,5 @@ fn fs_composite(i: Out) -> @location(0) vec4<f32> {
     dress = mix(dress, vec3<f32>(0.78, 0.05, 0.16), clamp((k - 0.35) / 0.45, 0.0, 1.0));
     dress = mix(dress, vec3<f32>(1.0, 0.2, 0.25), clamp((k - 0.8) / 0.6, 0.0, 1.0));
     var colour = base + head + dress;
-    var alpha = 1.0;
-    if (post.wipe.x >= 0.0) {
-        // The showcase's change: the new look rains down over the old one,
-        // column by column, each column's front starting at its own moment
-        // and falling from the desk's top to its bottom, a head's glow at
-        // the front. Above the front the new look, below it still the old.
-        let x = i.pos.x + post.wipe2.x;
-        let y = i.pos.y + post.wipe2.y;
-        let cell = post.wipe.z;
-        let c = u32(max(floor(x / post.wipe.y), 0.0));
-        let delay = 0.5 * wipe_hash(c ^ u32(post.wipe.w));
-        let p = clamp((post.wipe.x - delay) / 0.5, 0.0, 1.0);
-        let front = p * (post.wipe2.z + 6.0 * cell) - 3.0 * cell;
-        alpha = 1.0 - smoothstep(front - 1.5 * cell, front, y);
-        let d = (y - front) / cell;
-        let glow = exp(-d * d) * step(1.0e-4, p) * (1.0 - step(0.9999, p));
-        colour += post.head * 0.7 * glow;
-        alpha = max(alpha, glow);
-    }
     return vec4<f32>(min(colour, vec3<f32>(1.0)), alpha);
 }

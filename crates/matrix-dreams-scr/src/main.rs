@@ -260,6 +260,7 @@ fn dump(cli: &Cli, settings: &Settings, path: &std::path::Path) -> Result<()> {
             cli.seconds as f32,
             only,
             preset.effect_every,
+            preset.renew,
         ) {
             tracing::info!(kind = ?e.kind, age = e.age, at = ?e.at, "effect under way");
         }

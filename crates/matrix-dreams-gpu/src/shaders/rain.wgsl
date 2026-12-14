@@ -315,7 +315,9 @@ fn interference(p: vec2<f32>) -> f32 {
 // screens.
 fn effect(p: vec2<f32>) -> vec3<f32> {
     let kind = u32(u.fx0.x);
-    if (kind == 0u || kind == 4u) {
+    // 4 (interference) is drawn apart; 5 (the rain renewing) by the
+    // renderer, as a second rain.
+    if (kind == 0u || kind >= 4u) {
         return vec3<f32>(1.0, 0.0, 0.0);
     }
     let age = u.fx0.y;

@@ -104,7 +104,7 @@ pub fn in_motion(preset: &Preset, seed: u32, t: f32) -> bool {
             .iter()
             .find(|k| **k as u32 == preset.effect_only)
             .copied();
-        if effects::at(seed, t, only, preset.effect_every).is_some() {
+        if effects::at(seed, t, only, preset.effect_every, preset.renew).is_some() {
             return true;
         }
     }
@@ -266,7 +266,7 @@ mod tests {
         let p = Film::Two.preset_in(Look::Rain);
         let busy = (0..2000)
             .map(|i| i as f32 * 0.1)
-            .find(|&t| t > 5.0 && effects::at(3, t, None, p.effect_every).is_some())
+            .find(|&t| t > 5.0 && effects::at(3, t, None, p.effect_every, p.renew).is_some())
             .expect("an effect within 200 s");
         assert!(in_motion(&p, 3, busy));
     }

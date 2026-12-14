@@ -1139,22 +1139,39 @@ impl Renderer {
         frame: &Frame,
         target: &wgpu::TextureView,
     ) {
+        // The rain's seed: the world's, or a later one once it has renewed
+        // (`effects::Kind::Renew`; the effects and everything else keep
+        // the world's).
+        let renewal = renewal(preset, frame);
+        let seed = effects::renewed_seed(frame.seed, renewal.done);
+        let mut frame = *frame;
         if preset.fall_in {
             // The rain falls in from black, as the showcase's next look
             // rains in over the last.
-            let frame = Frame {
-                fade: 1.0,
-                ..*frame
-            };
+            frame.fade = 1.0;
             if frame.fall < 1.0 {
                 self.clear(gpu, target);
-                self.render_onto(gpu, preset, &frame, target, Some(frame.fall));
-            } else {
-                self.render_onto(gpu, preset, &frame, target, None);
+                self.render_onto(gpu, preset, &frame, target, Some(frame.fall), seed);
+                return;
             }
-            return;
         }
-        self.render_onto(gpu, preset, frame, target, None);
+        self.render_onto(gpu, preset, &frame, target, None, seed);
+        if let Some(progress) = renewal.progress {
+            // A fresh rain falls in over this one, as the showcase's next
+            // look does; once it is whole it is the rain (`done` + 1).
+            if self.overlay.is_none() {
+                match Renderer::new(gpu, self.format, self.width, self.height) {
+                    Ok(r) => self.overlay = Some(Box::new(r)),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "no second renderer: the rain renews at once")
+                    }
+                }
+            }
+            if let Some(overlay) = &mut self.overlay {
+                let next = effects::renewed_seed(frame.seed, renewal.done + 1);
+                overlay.render_onto(gpu, preset, &frame, target, Some(progress), next);
+            }
+        }
     }
 
     /// As [`Renderer::render`], raining in over what `target` holds, the
@@ -1167,7 +1184,7 @@ impl Renderer {
         target: &wgpu::TextureView,
         alpha: f32,
     ) {
-        self.render_onto(gpu, preset, frame, target, Some(alpha));
+        self.render_onto(gpu, preset, frame, target, Some(alpha), frame.seed);
     }
 
     fn render_onto(
@@ -1177,6 +1194,7 @@ impl Renderer {
         frame: &Frame,
         target: &wgpu::TextureView,
         over: Option<f32>,
+        rain_seed: u32,
     ) {
         self.prepare(gpu, preset);
         let atlas_index = self
@@ -1241,7 +1259,13 @@ impl Renderer {
                 .iter()
                 .find(|k| **k as u32 == preset.effect_only)
                 .copied();
-            effects::at(frame.seed, frame.time, only, preset.effect_every)
+            effects::at(
+                frame.seed,
+                frame.time,
+                only,
+                preset.effect_every,
+                preset.renew,
+            )
         } else {
             None
         };
@@ -1250,7 +1274,7 @@ impl Renderer {
             cell: [frame.grid.cell_w as f32, frame.grid.cell_h as f32],
             inv_scale: (1.0 / frame.scale.max(0.01)) as f32,
             time: frame.time,
-            seed: frame.seed,
+            seed: rain_seed,
             glyph_count: preset.glyphs.count(),
             atlas_grid: [gw as f32, gh as f32],
             atlas_cell_px: atlas.width as f32 / gw as f32,
@@ -1368,7 +1392,7 @@ impl Renderer {
                     progress,
                     (frame.grid.cell_w * frame.scale) as f32,
                     (frame.grid.cell_h * frame.scale) as f32,
-                    (frame.seed % 65_521) as f32,
+                    (rain_seed % 65_521) as f32,
                 ],
                 None => [-1.0, 1.0, 1.0, 0.0],
             },
@@ -1724,6 +1748,22 @@ impl Offscreen {
         self.readback.unmap();
         Ok(())
     }
+}
+
+/// Where the rain's renewals stand for `preset` at `frame`'s time: none in
+/// the looks that do not renew or with effects off.
+fn renewal(preset: &Preset, frame: &Frame) -> effects::Renewal {
+    if !(preset.renew && preset.effects) {
+        return effects::Renewal {
+            done: 0,
+            progress: None,
+        };
+    }
+    let only = effects::KINDS
+        .iter()
+        .find(|k| **k as u32 == preset.effect_only)
+        .copied();
+    effects::renewal(frame.seed, frame.time, only, preset.effect_every)
 }
 
 /// Render one frame offscreen and return it as RGBA8 rows.

@@ -73,11 +73,22 @@ pub enum Kind {
     /// (the glow only, the glyphs stay sharp) drift up and down across the
     /// whole desk and fade, a prelude to trouble.
     Interference = 4,
+    /// The rain renews: a fresh rain (another seed) falls in over the old
+    /// one, column by column, as the showcase's changes and the start do.
+    /// The flat looks only (`Preset::renew`); drawn by the renderer as two
+    /// layers, not by the rain shader.
+    Renew = 5,
 }
 
-/// The kinds, for picking. (Rezmason's circles and thunder are left out:
-/// they are not in the films.)
-pub const KINDS: [Kind; 3] = [Kind::Squares, Kind::Sweep, Kind::Interference];
+/// Every kind, for looking one up by number. (Rezmason's circles and
+/// thunder are left out: they are not in the films.)
+pub const KINDS: [Kind; 4] = [Kind::Squares, Kind::Sweep, Kind::Interference, Kind::Renew];
+
+/// The kinds a look picks from: all of them where the rain may renew,
+/// else all but [`Kind::Renew`].
+fn pickable(renew: bool) -> &'static [Kind] {
+    if renew { &KINDS } else { &KINDS[..3] }
+}
 
 impl Kind {
     /// How long it lasts, seconds.
@@ -87,6 +98,7 @@ impl Kind {
             Kind::Squares => 8.0,
             Kind::Sweep => 5.0,
             Kind::Interference => 6.5,
+            Kind::Renew => crate::FALL_IN,
         }
     }
 }
@@ -112,6 +124,7 @@ mod salt {
     pub const AT_X: u32 = 404;
     pub const AT_Y: u32 = 405;
     pub const DIR: u32 = 406;
+    pub const RENEW: u32 = 407;
 }
 
 /// Seconds per slot: `every`, or just over the duration of the one kind
@@ -121,13 +134,18 @@ fn slot(only: Option<Kind>, every: f32) -> f32 {
 }
 
 /// The effect in slot `k`, if any: kind and start time.
-fn planned(seed: u32, k: u32, only: Option<Kind>, every: f32) -> Option<(Kind, f32)> {
+fn planned(seed: u32, k: u32, only: Option<Kind>, every: f32, renew: bool) -> Option<(Kind, f32)> {
     let h = |s: u32| unit(hash(seed, s, k, 0, 0));
     if only.is_none() && h(salt::HAS) >= CHANCE {
         return None;
     }
+    // Forcing a renewal in a look that does not renew: nothing.
+    if only == Some(Kind::Renew) && !renew {
+        return None;
+    }
+    let kinds = pickable(renew);
     let kind =
-        only.unwrap_or(KINDS[(hash(seed, salt::KIND, k, 0, 0) % KINDS.len() as u32) as usize]);
+        only.unwrap_or(kinds[(hash(seed, salt::KIND, k, 0, 0) % kinds.len() as u32) as usize]);
     // Anywhere in the slot that leaves room to finish.
     let slot = slot(only, every);
     let start = FIRST + k as f32 * slot + h(salt::WHEN) * (slot - kind.duration()).max(0.0);
@@ -136,13 +154,13 @@ fn planned(seed: u32, k: u32, only: Option<Kind>, every: f32) -> Option<(Kind, f
 
 /// The effect under way at `t`, if any, with slots of `every` seconds (see
 /// [`Frequency::slot`]); `only` forces every slot to hold one of that kind
-/// (for trying them).
-pub fn at(seed: u32, t: f32, only: Option<Kind>, every: f32) -> Option<Effect> {
+/// (for trying them); `renew`: whether the rain may renew in this look.
+pub fn at(seed: u32, t: f32, only: Option<Kind>, every: f32, renew: bool) -> Option<Effect> {
     if t < FIRST {
         return None;
     }
     let k = ((t - FIRST) / slot(only, every)).floor() as u32;
-    let (kind, start) = planned(seed, k, only, every)?;
+    let (kind, start) = planned(seed, k, only, every, renew)?;
     let age = t - start;
     if age < 0.0 || age >= kind.duration() {
         return None;
@@ -163,6 +181,57 @@ pub fn at(seed: u32, t: f32, only: Option<Kind>, every: f32) -> Option<Effect> {
     })
 }
 
+/// Where the rain's renewals stand at `t` (see [`Kind::Renew`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Renewal {
+    /// Renewals finished: the rain shows [`renewed_seed`] of this many.
+    pub done: u32,
+    /// One under way: how far, 0 to 1 (the next rain falls in over the
+    /// current one).
+    pub progress: Option<f32>,
+}
+
+/// The renewals by `t` under the same schedule as [`at`] (with `renew`
+/// on): every slot up to `t` looked at, so it costs a few hashes per slot
+/// gone by (a slot is 10 s or more).
+pub fn renewal(seed: u32, t: f32, only: Option<Kind>, every: f32) -> Renewal {
+    let mut done = 0;
+    if t < FIRST {
+        return Renewal {
+            done,
+            progress: None,
+        };
+    }
+    let current = ((t - FIRST) / slot(only, every)).floor() as u32;
+    for k in 0..=current {
+        if let Some((Kind::Renew, start)) = planned(seed, k, only, every, true) {
+            let age = t - start;
+            if age >= Kind::Renew.duration() {
+                done += 1;
+            } else if age >= 0.0 {
+                return Renewal {
+                    done,
+                    progress: Some(age / Kind::Renew.duration()),
+                };
+            }
+        }
+    }
+    Renewal {
+        done,
+        progress: None,
+    }
+}
+
+/// The rain's seed after `n` renewals of the world's `seed` (`seed` itself
+/// for none).
+pub fn renewed_seed(seed: u32, n: u32) -> u32 {
+    if n == 0 {
+        seed
+    } else {
+        hash(seed, salt::RENEW, n, 0, 0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,7 +244,7 @@ mod tests {
         let steps = 20_000;
         for i in 0..steps {
             let t = i as f32 * 0.1;
-            let e = at(seed, t, None, SLOT);
+            let e = at(seed, t, None, SLOT, false);
             if let Some(e) = e {
                 busy += 1;
                 kinds.insert(e.kind as u32);
@@ -187,11 +256,63 @@ mod tests {
             }
             last = e;
         }
-        assert_eq!(kinds.len(), KINDS.len());
+        assert_eq!(kinds.len(), KINDS.len() - 1, "every kind but Renew");
         // Roughly CHANCE × mean duration / SLOT of the time.
         let share = busy as f32 / steps as f32;
         assert!((0.12..0.35).contains(&share), "{share}");
-        assert!(at(seed, FIRST - 0.1, None, SLOT).is_none());
+        assert!(at(seed, FIRST - 0.1, None, SLOT, false).is_none());
+    }
+
+    #[test]
+    fn the_rain_renews_now_and_then_and_hands_over_seamlessly() {
+        let seed = 21;
+        let mut last = renewal(seed, 0.0, None, SLOT);
+        assert_eq!(
+            last,
+            Renewal {
+                done: 0,
+                progress: None
+            }
+        );
+        let mut renewals = 0;
+        for i in 0..72_000 {
+            let t = i as f32 * 0.1;
+            let now = renewal(seed, t, None, SLOT);
+            // The schedule and the renewals agree: Renew is under way
+            // exactly while a renewal is.
+            let e = at(seed, t, None, SLOT, true);
+            assert_eq!(
+                e.is_some_and(|e| e.kind == Kind::Renew),
+                now.progress.is_some(),
+                "{t}"
+            );
+            match (last.progress, now.progress) {
+                // Under way: only forward.
+                (Some(a), Some(b)) => {
+                    assert_eq!(now.done, last.done);
+                    assert!(b > a);
+                }
+                // Just ended: the next rain, now whole, is the rain.
+                (Some(a), None) => {
+                    assert!(a > 0.97, "{a}");
+                    assert_eq!(now.done, last.done + 1);
+                    renewals += 1;
+                }
+                _ => assert_eq!(now.done, last.done),
+            }
+            last = now;
+        }
+        // Two hours at the normal frequency: a renewal is one pick in
+        // four of the slots that hold an effect, about one in 114 s.
+        assert!((30..100).contains(&renewals), "{renewals}");
+        // Without renewing (the other looks) the schedule never picks it.
+        assert!((0..72_000).all(|i| {
+            at(seed, i as f32 * 0.1, None, SLOT, false).is_none_or(|e| e.kind != Kind::Renew)
+        }));
+        let seeds: std::collections::HashSet<u32> =
+            (0..50).map(|n| renewed_seed(seed, n)).collect();
+        assert_eq!(seeds.len(), 50);
+        assert_eq!(renewed_seed(seed, 0), seed);
     }
 
     #[test]
@@ -200,7 +321,7 @@ mod tests {
             let mut starts = 0;
             let mut was = false;
             for i in 0..36_000 {
-                let now = at(5, i as f32 * 0.1, None, f.slot()).is_some();
+                let now = at(5, i as f32 * 0.1, None, f.slot(), false).is_some();
                 starts += u32::from(now && !was);
                 was = now;
             }
@@ -224,14 +345,14 @@ mod tests {
     #[test]
     fn forcing_a_kind() {
         let kinds: Vec<Kind> = (0..200)
-            .filter_map(|i| at(3, FIRST + i as f32 * 0.5, Some(Kind::Squares), SLOT))
+            .filter_map(|i| at(3, FIRST + i as f32 * 0.5, Some(Kind::Squares), SLOT, false))
             .map(|e| e.kind)
             .collect();
         assert!(!kinds.is_empty());
         assert!(kinds.iter().all(|&k| k == Kind::Squares));
         // Squares start anywhere on the desk, inside a margin.
         let spots: Vec<[f32; 2]> = (0..400)
-            .filter_map(|i| at(3, FIRST + i as f32 * 0.5, Some(Kind::Squares), SLOT))
+            .filter_map(|i| at(3, FIRST + i as f32 * 0.5, Some(Kind::Squares), SLOT, false))
             .map(|e| e.at)
             .collect();
         assert!(
