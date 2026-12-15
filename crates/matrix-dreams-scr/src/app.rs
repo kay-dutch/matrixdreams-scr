@@ -500,14 +500,11 @@ impl App {
         }
     }
 
-    /// Switch looks: `o` the operator's monitor, `f` the flight, `d` 3D
-    /// (with the golden light, its 3D and back), `g` the golden light, `c`
-    /// the corridor, `w` the showcase (each again: back to the rain), `t`
-    /// the trace, `r` the rain.
+    /// Switch looks: `f` the flight, `d` 3D (with the golden light, its 3D
+    /// and back), `g` the golden light, `c` the corridor, `w` the showcase
+    /// (each again: back to the rain), `t` the trace, `r` the rain.
     fn toggle_look(&mut self, key: char) {
         self.options.look = match (key, self.options.look) {
-            ('o', Look::Operator) => Look::Rain,
-            ('o', _) => Look::Operator,
             ('t', _) => Look::Trace,
             ('f', Look::Flight) => Look::Rain,
             ('f', _) => Look::Flight,
@@ -1038,7 +1035,7 @@ impl ApplicationHandler<Tick> for App {
         if !self.exits_on_input() {
             tracing::info!(
                 windows = self.screens.len(),
-                "windows open; 1-4 pick the film, Space or n the next one, o operator monitor, t trace, f flight, d 3D, g golden, c corridor, w showcase, r rain, s snapshot, Esc quits"
+                "windows open; 1-4 pick the film, Space or n the next one, t trace, f flight, d 3D, g golden, c corridor, w showcase, r rain, s snapshot, Esc quits"
             );
         }
     }
@@ -1125,7 +1122,6 @@ impl ApplicationHandler<Tick> for App {
                     Key::Character(c) if c == "q" => event_loop.exit(),
                     Key::Character(c) if c == "s" => self.snapshot(),
                     Key::Character(c) if c == "n" => self.next_film(),
-                    Key::Character(c) if c == "o" => self.toggle_look('o'),
                     Key::Character(c) if c == "t" => self.toggle_look('t'),
                     Key::Character(c) if c == "r" => self.toggle_look('r'),
                     Key::Character(c) if c == "f" => self.toggle_look('f'),

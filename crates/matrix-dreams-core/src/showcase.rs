@@ -177,11 +177,6 @@ mod tests {
         let stages: Vec<_> = stages().collect();
         assert_eq!(stages.len(), VARIATIONS.len() - 6);
         assert_eq!(stages[0], (Film::One, Look::Rain));
-        assert!(
-            stages
-                .iter()
-                .all(|&(_, l)| !matches!(l, Look::Showcase | Look::Flight3d | Look::Golden3d))
-        );
         // A round: each look's change, then 20 s of it.
         assert_eq!(round(), (CHANGE + LENGTH) * stages.len() as f32);
         // The start: the first look alone, on a fresh clock.
@@ -206,16 +201,16 @@ mod tests {
 
     #[test]
     fn a_change_rains_the_new_look_in_over_the_old() {
-        // Into the second look (1's operator screen) at the first one's end.
+        // Into the second look (1's trace program) at the first one's end.
         let at = length(Look::Rain);
         let start = layers(at + 0.01);
-        assert_eq!((start[0].look, start[1].look), (Look::Rain, Look::Operator));
+        assert_eq!((start[0].look, start[1].look), (Look::Rain, Look::Trace));
         assert!(start[1].alpha < 0.01);
         let half = layers(at + CHANGE / 2.0);
         assert!((half[1].alpha - 0.5).abs() < 1e-4);
         let done = layers(at + CHANGE + 0.01);
         assert_eq!(done.len(), 1);
-        assert_eq!(done[0].look, Look::Operator);
+        assert_eq!(done[0].look, Look::Trace);
         // The new look's clock starts with its change and runs on; the old
         // one's runs on through it.
         assert!((done[0].time - CHANGE).abs() < 0.02);

@@ -14,9 +14,10 @@ use matrix_dreams_core::pace::Smoothness;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum LookArg {
     /// The rain itself, crisp.
+    // "operator", a look of its own for a while, may still be saved in the
+    // screensaver's arguments (`present::saved_args`): it reads as this.
+    #[value(alias = "operator")]
     Rain,
-    /// On an operator's CRT monitor: grille, soft edges, afterglow.
-    Operator,
     /// 1's trace program: each screen traces a number, then another; now
     /// and then SYSTEM FAILURE.
     Trace,
@@ -40,7 +41,6 @@ impl From<LookArg> for Look {
     fn from(l: LookArg) -> Look {
         match l {
             LookArg::Rain => Look::Rain,
-            LookArg::Operator => Look::Operator,
             LookArg::Trace => Look::Trace,
             LookArg::Flight => Look::Flight,
             LookArg::Golden => Look::Golden,
@@ -458,5 +458,22 @@ mod tests {
             Cli::parse_from(["matrix-dreams-scr", "--seed", "4"]).seed(),
             4
         );
+    }
+
+    #[test]
+    fn the_retired_operator_look_reads_as_the_rain() {
+        // Saved screensaver arguments may still name it.
+        let cli = Cli::parse_from(["matrix-dreams-scr", "--look", "operator"]);
+        assert_eq!(cli.look, Some(LookArg::Rain));
+        let s = cli.settings(Settings {
+            film: Film::One,
+            look: Look::Flight,
+            ..Settings::default()
+        });
+        assert_eq!((s.film, s.look), (Film::One, Look::Rain));
+        // Not offered any more.
+        use clap::CommandFactory;
+        let help = Cli::command().render_long_help().to_string();
+        assert!(help.contains("corridor") && !help.contains("operator"));
     }
 }

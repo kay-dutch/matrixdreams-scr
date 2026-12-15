@@ -29,7 +29,17 @@ mod salt {
     pub const GLYPH_PICK: u32 = 7;
     pub const BUSY: u32 = 8;
     pub const GLYPH_RARE: u32 = 9;
+    pub const STAMMER: u32 = 10;
 }
+
+/// 1999's stammer (`Preset::stammer`): every so often every head stops for
+/// one film frame, all at once, and falls a row behind. Measured on the
+/// film's opening rain (0:31.7-0:34.4, 24 fps): about every 0.4 s (0.17 to
+/// 0.8 s apart), mostly one frame. One stammer in each slot of this many
+/// seconds, at its own moment in the slot.
+pub const STAMMER_SLOT: f32 = 0.4;
+/// How long the rain's fall holds at a stammer: one film frame.
+pub const STAMMER_HOLD: f32 = 1.0 / 24.0;
 
 /// A 32-bit integer mix with good avalanche (Chris Wellons' lowbias32).
 pub fn mix(mut x: u32) -> u32 {
@@ -79,28 +89,6 @@ pub struct Glyph {
     pub before: u32,
     /// Weight of `before`: 0, or 0.5 on the frame of a 1999 change.
     pub blend: f32,
-    /// Seconds since the glyph changed from `before` to `now` (large when
-    /// it has not changed for a long while), for afterglow.
-    pub since: f32,
-}
-
-/// `since` for a glyph that has held for longer than any afterglow lasts.
-pub const LONG_AGO: f32 = 1000.0;
-
-/// In 1999's synchronized changes, how many ticks back [`Rain::glyph`]
-/// looks for a cell's last change: as far as an afterglow shows (three
-/// time constants: rain.wgsl eases the ghost out between two and three,
-/// lighter than the 0.7 % tail of five and no different to see), so an
-/// old glyph's ghost fades out rather than vanishing at the next tick;
-/// with no afterglow, only the current tick.
-/// The renderer passes the same number to the shader (`crt1.z`).
-pub fn afterglow_reach(preset: &Preset) -> u32 {
-    match (preset.change, preset.crt) {
-        (Change::Synchronized { tick_hz, .. }, Some(crt)) if crt.afterglow > 0.0 => {
-            (3.0 * crt.afterglow * tick_hz).ceil() as u32
-        }
-        _ => 0,
-    }
 }
 
 /// The rain of one preset under one seed.
@@ -128,12 +116,27 @@ impl Rain {
         min + (1.0 - min) * self.h(salt::COLUMN_SPEED, c as u32, 0, 0)
     }
 
+    /// The clock the rain falls by at `t`: `t` itself, or with 1999's
+    /// stammer, `t` less every hold so far (the glyphs keep their own
+    /// clock). Every column holds together, so the strings stay as they
+    /// are relative to each other; the film shows it in the heads, which
+    /// stop all at once.
+    pub fn fall_time(&self, t: f32) -> f32 {
+        if !self.preset.stammer {
+            return t;
+        }
+        let k = (t / STAMMER_SLOT).floor();
+        let at = k * STAMMER_SLOT
+            + self.h(salt::STAMMER, k as u32, 0, 0) * (STAMMER_SLOT - STAMMER_HOLD);
+        t - k * STAMMER_HOLD - (t - at).clamp(0.0, STAMMER_HOLD)
+    }
+
     /// The column's wave phase at row `r`: it grows with time and falls
     /// down the column; whole numbers are drop boundaries.
     pub fn phase(&self, c: i32, r: i32, t: f32) -> f32 {
         let p = &self.preset;
         let offset = self.h(salt::COLUMN_OFFSET, c as u32, 0, 0) * 100.0;
-        let column_time = offset + t * p.fall_speed * self.column_speed(c);
+        let column_time = offset + self.fall_time(t) * p.fall_speed * self.column_speed(c);
         wobble((column_time - 0.01 * r as f32) / p.drop_length)
     }
 
@@ -168,20 +171,6 @@ impl Rain {
         }
     }
 
-    /// Seconds since the head of the drop now lighting cell `(c, r)`
-    /// passed it, and whether that drop has a head at all (in 1999 most do
-    /// not). The wave falls linearly behind the head, so the age is the
-    /// wave's drop over the column's rate (wobble ignored: it stretches
-    /// drops by tens of percent, invisible in a glow that fades in a tenth
-    /// of a second).
-    pub fn since_head(&self, c: i32, r: i32, t: f32) -> (f32, bool) {
-        let p = &self.preset;
-        let (wave, drop) = self.wave(c, r, t);
-        let has_head = wave > 0.0 && self.h(salt::HEAD, c as u32, drop as u32, 0) < p.head_share;
-        let age = (1.0 - wave) * p.drop_length / (p.fall_speed * self.column_speed(c));
-        (age, has_head)
-    }
-
     /// The glyph cell `(c, r)` shows at time `t`.
     pub fn glyph(&self, c: i32, r: i32, t: f32) -> Glyph {
         let count = self.preset.glyphs.count();
@@ -207,7 +196,6 @@ impl Rain {
                     now: start.wrapping_add(n) % count,
                     before: start.wrapping_add(n).wrapping_sub(1) % count,
                     blend: 0.0,
-                    since: (x - x.floor()) / rate,
                 }
             }
             Change::Random { rate } => {
@@ -217,7 +205,6 @@ impl Rain {
                     now: pick(n),
                     before: pick(n.wrapping_sub(1)),
                     blend: 0.0,
-                    since: (x - x.floor()) / rate,
                 }
             }
             Change::Synchronized {
@@ -229,71 +216,35 @@ impl Rain {
             } => {
                 let tick = (t * tick_hz).floor().max(0.0) as u32;
                 let since = t - tick as f32 / tick_hz;
-                let block_ticks = busy_ticks.max(1);
-                // Whether the cell is busy in a block of ticks.
-                let busy_in = |block: u32| self.h(salt::BUSY, cu, ru, block) < busy_share;
+                let busy_at =
+                    |k: u32| self.h(salt::BUSY, cu, ru, k / busy_ticks.max(1)) < busy_share;
                 let calm = calm_ticks.max(1);
                 let lag = hash(self.seed, salt::GLYPH_PHASE, cu, ru, 0) % calm;
                 // The draw number at tick k: every tick when busy, else
-                // every `calm` ticks at the cell's own offset (`calm_draw`
-                // = (k + lag) / calm).
-                let draw = |k: u32, busy: bool, calm_draw: u32| {
-                    if busy {
+                // every `calm` ticks at the cell's own offset.
+                let draw = |k: u32| {
+                    if busy_at(k) {
                         k.wrapping_mul(2).wrapping_add(1)
                     } else {
-                        calm_draw * 2
+                        (k + lag) / calm * 2
                     }
                 };
-                // The last visible change (a new draw may pick the same
-                // glyph): at this tick, or as far back as an afterglow
-                // still shows (`afterglow_reach`). Stepping back counts
-                // the block and the calm draw down instead of dividing,
-                // hashes busy-or-calm once a block and a glyph only where
-                // the draw changes: a calm cell's step is a few additions.
-                let reach = afterglow_reach(p);
-                let (mut block, mut in_block) = (tick / block_ticks, tick % block_ticks);
-                let (mut calm_draw, mut in_calm) = ((tick + lag) / calm, (tick + lag) % calm);
-                let mut busy = busy_in(block);
-                let now_draw = draw(tick, busy, calm_draw);
+                // The glyph at the tick before (a new draw may pick the
+                // same one): a calm cell's draw is mostly unchanged, and
+                // the same draw is the same glyph, with nothing to hash.
+                let now_draw = draw(tick);
+                let before_draw = draw(tick.saturating_sub(1));
                 let now = pick(now_draw);
-                let mut at = tick;
-                let mut later_draw = now_draw;
-                let mut before = now;
-                while at > 0 {
-                    let k = at - 1;
-                    if in_block == 0 {
-                        block -= 1;
-                        in_block = block_ticks - 1;
-                        busy = busy_in(block);
-                    } else {
-                        in_block -= 1;
-                    }
-                    if in_calm == 0 {
-                        calm_draw -= 1;
-                        in_calm = calm - 1;
-                    } else {
-                        in_calm -= 1;
-                    }
-                    let d = draw(k, busy, calm_draw);
-                    let g = if d == later_draw { now } else { pick(d) };
-                    if g != now || tick - at >= reach {
-                        before = g;
-                        break;
-                    }
-                    at -= 1;
-                    later_draw = d;
-                }
-                let changed = at > 0 && now != before;
-                let since = since + (tick - at) as f32 / tick_hz;
+                let before = if before_draw == now_draw {
+                    now
+                } else {
+                    pick(before_draw)
+                };
+                let changed = tick > 0 && now != before;
                 Glyph {
                     now,
                     before,
-                    blend: if changed && at == tick && since < blend {
-                        0.5
-                    } else {
-                        0.0
-                    },
-                    since: if changed { since } else { LONG_AGO },
+                    blend: if changed && since < blend { 0.5 } else { 0.0 },
                 }
             }
         }
@@ -314,46 +265,6 @@ impl FractPositive for f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_changed_glyphs_ghost_fades_on_past_the_next_tick() {
-        use crate::film::{Film, Look};
-        let operator = Film::One.preset_in(Look::Operator);
-        let Change::Synchronized { tick_hz, .. } = operator.change else {
-            panic!("1999 changes on ticks");
-        };
-        let tick = 1.0 / tick_hz;
-        let tau = operator.crt.expect("a CRT").afterglow;
-        let plain = Rain::new(Film::One.preset(), 7);
-        let rain = Rain::new(operator, 7);
-        let mut seen = 0;
-        for c in 0..120 {
-            for r in 0..40 {
-                for k in 20..60u32 {
-                    // Just before tick k + 1, and just after it.
-                    let t0 = (k as f32 + 0.98) * tick;
-                    let t1 = (k as f32 + 1.02) * tick;
-                    let (a, b) = (rain.glyph(c, r, t0), rain.glyph(c, r, t1));
-                    // Changed at tick k, not at k + 1: the ghost carries on.
-                    if a.since < tick && a.now == b.now {
-                        seen += 1;
-                        assert_eq!(b.before, a.before, "{c},{r} at {k}");
-                        assert!(
-                            (b.since - a.since - 0.04 * tick).abs() < 1e-3,
-                            "{a:?} -> {b:?}"
-                        );
-                        // Without an afterglow nothing is looked up: as before.
-                        assert_eq!(plain.glyph(c, r, t1).since, LONG_AGO);
-                    }
-                    // Never looked back further than the afterglow's reach.
-                    let reach = afterglow_reach(&rain.preset) as f32 * tick;
-                    assert!(b.since == LONG_AGO || b.since < reach + tick, "{b:?}");
-                    assert!(reach >= 3.0 * tau);
-                }
-            }
-        }
-        assert!(seen > 20, "only {seen} changes seen");
-    }
 
     /// The value of `const NAME: type = value;` in WGSL `source`.
     fn wgsl_const(source: &str, name: &str) -> f64 {
@@ -391,11 +302,13 @@ mod tests {
             ("SALT_GLYPH_PICK", salt::GLYPH_PICK),
             ("SALT_BUSY", salt::BUSY),
             ("SALT_GLYPH_RARE", salt::GLYPH_RARE),
+            ("SALT_STAMMER", salt::STAMMER),
             ("TITLE_BANDS", crate::title::BANDS as u32),
         ] {
             assert_eq!(wgsl_const(rain, name), f64::from(value), "{name}");
         }
-        assert_eq!(wgsl_const(rain, "LONG_AGO"), f64::from(LONG_AGO));
+        assert_eq!(wgsl_const(rain, "STAMMER_SLOT") as f32, STAMMER_SLOT);
+        assert_eq!(wgsl_const(rain, "STAMMER_HOLD") as f32, STAMMER_HOLD);
         assert_eq!(
             wgsl_const(rain, "CORRIDOR_SPEED") as f32,
             crate::figure::EYE_SPEED,
@@ -434,6 +347,59 @@ mod tests {
                 w > below && w > 0.0
             })
             .collect()
+    }
+
+    #[test]
+    fn in_1999_every_head_stops_at_once_now_and_then() {
+        use crate::film::Look;
+        let one = Rain::new(Film::One.preset_in(Look::Rain), 7);
+        assert!(one.preset.stammer);
+        // The fall clock never runs back and loses one film frame a slot.
+        let mut last = one.fall_time(0.0);
+        let mut held = Vec::new();
+        let dt = 0.001;
+        let mut was = false;
+        for i in 1..20_000 {
+            let t = i as f32 * dt;
+            let now = one.fall_time(t);
+            assert!(now >= last - 1e-5, "{t}");
+            let holding = now - last < dt * 0.5;
+            if holding && !was {
+                held.push(t);
+            }
+            was = holding;
+            last = now;
+        }
+        let slots = (20.0 / STAMMER_SLOT) as usize;
+        assert!(
+            held.len().abs_diff(slots) <= 1,
+            "{} stammers in {slots} slots",
+            held.len()
+        );
+        let lost = 20.0 - one.fall_time(20.0);
+        assert!((lost - slots as f32 * STAMMER_HOLD).abs() < 0.01, "{lost}");
+        // During a hold every column's wave stands still, all at once.
+        let t = held[3] + STAMMER_HOLD * 0.3;
+        for c in 0..40 {
+            assert_eq!(
+                one.phase(c, 10, t),
+                one.phase(c, 10, t + STAMMER_HOLD * 0.5)
+            );
+        }
+        // Between stammers the rain falls as without.
+        let gap = (held[3] + held[4]) / 2.0;
+        assert!(one.phase(5, 10, gap + 0.01) > one.phase(5, 10, gap));
+        // Only film 1's flat rain.
+        for (film, look) in [
+            (Film::One, Look::Trace),
+            (Film::Two, Look::Rain),
+            (Film::One, Look::Flight),
+            (Film::Four, Look::Rain),
+        ] {
+            assert!(!film.preset_in(look).stammer, "{film:?} {look:?}");
+        }
+        let two = Rain::new(Film::Two.preset_in(Look::Rain), 7);
+        assert_eq!(two.fall_time(12.34), 12.34);
     }
 
     #[test]
@@ -567,34 +533,11 @@ mod tests {
     }
 
     #[test]
-    fn the_head_glow_fades_up_the_trail() {
-        // Behind a head, the time since it passed grows by one row's time
-        // per row: afterglow fades smoothly over several cells.
+    fn the_glyph_before_is_the_cycles_previous() {
         let rain = rain(Film::Two);
-        let c = 3;
-        let head = heads(&rain, c, 10.0, 1000)[1];
-        let speed = 100.0 * rain.preset.fall_speed * rain.column_speed(c);
-        let ages: Vec<f32> = (0..6)
-            .map(|k| rain.since_head(c, head - k, 10.0).0)
-            .collect();
-        assert!(ages[0] < 1.0 / speed, "{ages:?}");
-        for pair in ages.windows(2) {
-            let step = pair[1] - pair[0];
-            assert!(step > 0.3 / speed && step < 3.0 / speed, "{ages:?}");
-        }
-        assert!(rain.since_head(c, head, 10.0).1);
-    }
-
-    #[test]
-    fn glyph_ages() {
-        let rain = rain(Film::Two);
-        let g0 = rain.glyph(5, 5, 3.0);
-        let g1 = rain.glyph(5, 5, 3.0 + 0.01);
-        if g0.now == g1.now {
-            assert!((g1.since - g0.since - 0.01).abs() < 1e-3);
-        }
-        assert_eq!((g0.before + 1) % 57, g0.now);
-        assert!(g0.since >= 0.0 && g0.since < 1.0 / 1.8 + 1e-3);
+        let g = rain.glyph(5, 5, 3.0);
+        assert_eq!((g.before + 1) % 57, g.now);
+        assert_eq!(g.blend, 0.0);
     }
 
     #[test]

@@ -10,7 +10,7 @@ struct Post {
     time: f32,
     head_glow: f32,
     trail_glow: f32,
-    soften: f32,             // CRT: share of the blurred image in the picture
+    _pad: f32,               // -
     red: f32,                // 1: B is the figure's red dress, not the depth layer
     levels: f32,             // bloom levels computed this frame (3 or 5); the rest are left out
     wipe: vec4<f32>,         // a look raining in over another: progress 0..1 (< 0: none), column width, cell height (px), seed
@@ -89,7 +89,7 @@ fn fs_composite(i: Out) -> @location(0) vec4<f32> {
         uv.x += dx / size.x;
         streak = band;
     }
-    var primary = textureLoad(rain, vec2<i32>(at), 0);
+    let primary = textureLoad(rain, vec2<i32>(at), 0);
     // Each level read once; the widest two only when computed this frame.
     let b0 = level(bloom0, uv);
     let b1 = level(bloom1, uv);
@@ -101,11 +101,6 @@ fn fs_composite(i: Out) -> @location(0) vec4<f32> {
     }
     if (post.levels > 4.5) {
         b4 = level(bloom4, uv);
-    }
-    if (post.soften > 0.0) {
-        // A CRT's soft focus: the bloom's first two levels are blurred,
-        // brightness-preserving copies of the picture.
-        primary = mix(primary, 0.5 * (b0 + b1), post.soften);
     }
     let bloom = b0 * 0.96549 + b1 * 0.92832 + b2 * 0.88790 + b3 * 0.84343 + b4 * 0.79370;
     // Only heads glow in the films: the trail's bloom is scaled by

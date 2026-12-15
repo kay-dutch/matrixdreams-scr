@@ -118,8 +118,6 @@ struct RainUniform {
     blend: f32,
     fade: f32,
     stroke: f32,
-    crt0: [f32; 4],
-    crt1: [f32; 4],
     glyph_common: u32,
     glyph_rare: f32,
     depth_scale: f32,
@@ -139,7 +137,8 @@ struct RainUniform {
     title1: [f32; 4],
     /// The title's bands, top first: depth (z0), offset x, y (z0), alpha.
     title_bands: [[f32; 4]; title::BANDS],
-    /// The slowest column's share of `fall_speed`, -, -, -.
+    /// The slowest column's share of `fall_speed`, 1999's stammer (1/0),
+    /// -, -.
     speed: [f32; 4],
     /// The flight's layers this frame (`flight::layers`), nearest first:
     /// depth, brightness, shift in cells (x, y); and seed, column key,
@@ -234,7 +233,9 @@ struct PostUniform {
     time: f32,
     head_glow: f32,
     trail_glow: f32,
-    soften: f32,
+    /// Unused: keeps `red` and `levels` where the shader's `Post` has them
+    /// and the vectors after them 16-byte aligned.
+    _pad: f32,
     red: f32,
     /// Bloom levels computed this frame; the composite leaves out the rest.
     levels: f32,
@@ -1305,13 +1306,6 @@ impl Renderer {
             blend,
             fade: frame.fade.clamp(0.0, 1.0),
             stroke: preset.stroke,
-            crt0: preset
-                .crt
-                .map_or([0.0; 4], |c| [c.grille, c.grille_depth, c.soft, c.ghost]),
-            crt1: preset.crt.map_or([0.0; 4], |c| {
-                let reach = matrix_dreams_core::rain::afterglow_reach(preset) as f32;
-                [c.ghost_offset, c.afterglow, reach, 0.0]
-            }),
             glyph_common: preset.glyph_common,
             glyph_rare: preset.glyph_rare,
             depth_scale: preset.depth.map_or(0.0, |d| d.scale),
@@ -1381,7 +1375,12 @@ impl Renderer {
                 0.0,
             ],
             title_bands,
-            speed: [preset.speed_min, 0.0, 0.0, 0.0],
+            speed: [
+                preset.speed_min,
+                if preset.stammer { 1.0 } else { 0.0 },
+                0.0,
+                0.0,
+            ],
             layer_f,
             layer_u,
         };
@@ -1399,7 +1398,7 @@ impl Renderer {
             time: frame.time,
             head_glow: if neo_screen { 1.0 } else { preset.head_glow },
             trail_glow: preset.trail_glow,
-            soften: preset.crt.map_or(0.0, |c| c.soft),
+            _pad: 0.0,
             // The corridor's B channel is the figure's red dress.
             red: if preset.corridor { 1.0 } else { 0.0 },
             wipe: match over {

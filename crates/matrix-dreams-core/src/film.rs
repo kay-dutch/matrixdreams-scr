@@ -65,13 +65,11 @@ impl Film {
         }
     }
 
-    /// How the rain looks in this film, in `look`. Only 1 has operator
-    /// screens of its own so far; the others borrow 1's monitor.
+    /// How the rain looks in this film, in `look`.
     pub fn preset_in(self, look: Look) -> Preset {
         let preset = self.preset();
         let mut preset = match look {
             Look::Rain => preset,
-            Look::Operator => preset.on_operator_screen(),
             Look::Trace => preset.as_trace(crate::trace::FAILURE_CHANCE),
             Look::Flight => Preset {
                 flight: true,
@@ -94,9 +92,10 @@ impl Film {
             // one preset is asked for, the film's rain.
             Look::Showcase => preset,
         };
-        // The rain renews now and then in the flat looks only (an
-        // effect: see `effects::Kind::Renew`).
-        preset.renew = matches!(look, Look::Rain | Look::Operator);
+        // The rain renews now and then in the flat rain only (an effect:
+        // see `effects::Kind::Renew`); 1999's stammer is film 1's rain's.
+        preset.renew = look == Look::Rain;
+        preset.stammer = self == Film::One && look == Look::Rain;
         preset
     }
 
@@ -151,11 +150,10 @@ impl Speed {
 #[serde(rename_all = "kebab-case")]
 pub enum Look {
     /// The rain itself, crisp, as in the films' title sequences.
+    /// ("operator", a look of its own for a while, reads as this.)
     #[default]
+    #[serde(alias = "operator")]
     Rain,
-    /// The rain on an operator's CRT monitor (1's Nebuchadnezzar screens):
-    /// aperture-grille stripes, soft edges, a sideways ghost, afterglow.
-    Operator,
     /// 1's trace program: every screen traces a number, then another; now
     /// and then one ends in SYSTEM FAILURE, as at 1's end. ("trace-failure",
     /// a look of its own for a while, reads as this.)
@@ -182,9 +180,8 @@ pub enum Look {
 }
 
 /// The looks in dialog order.
-pub const LOOKS: [Look; 9] = [
+pub const LOOKS: [Look; 8] = [
     Look::Rain,
-    Look::Operator,
     Look::Trace,
     Look::Flight,
     Look::Flight3d,
@@ -199,7 +196,6 @@ impl Look {
     pub fn name(self) -> &'static str {
         match self {
             Look::Rain => "Default",
-            Look::Operator => "Operator screen",
             Look::Trace => "Trace",
             Look::Flight => "Flight into 3D",
             Look::Golden => "Golden light",
@@ -214,14 +210,13 @@ impl Look {
 /// What the settings dialogs offer, in order (one list,
 /// "1 (1999) – Trace" and so on): each film's rain, its flight into 3D and
 /// its 3D without the flat stages, and
-/// the looks a film has of its own (1's operator screens, trace program
-/// and Neo-vision corridor; 3's golden light of the Machine City). Other
-/// pairs still work from the settings file or the command line.
-pub const VARIATIONS: [(Film, Look); 18] = [
+/// the looks a film has of its own (1's trace program and Neo-vision
+/// corridor; 3's golden light of the Machine City). Other pairs still work
+/// from the settings file or the command line.
+pub const VARIATIONS: [(Film, Look); 17] = [
     // Every look in turn; its film is not used.
     (Film::One, Look::Showcase),
     (Film::One, Look::Rain),
-    (Film::One, Look::Operator),
     (Film::One, Look::Trace),
     (Film::One, Look::Flight),
     (Film::One, Look::Flight3d),
@@ -263,25 +258,6 @@ pub fn variation_index(film: Film, look: Look) -> usize {
     }
     let find = |look| VARIATIONS.iter().position(|&v| v == (film, look));
     find(look).or_else(|| find(Look::Rain)).unwrap_or(0)
-}
-
-/// A CRT monitor between the rain and the viewer.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Crt {
-    /// Aperture-grille stripes per cell width (never finer than 3 px).
-    pub grille: f32,
-    /// How dark the gaps between stripes are, 0 to 1.
-    pub grille_depth: f32,
-    /// Soft focus: how much of a blurred copy is mixed in, 0 to 1.
-    pub soft: f32,
-    /// Strength of the sideways ghost image.
-    pub ghost: f32,
-    /// Its offset to the right, as a share of the cell.
-    pub ghost_offset: f32,
-    /// Phosphor afterglow: the time constant of the fade, seconds. Cells a
-    /// head has left glow in its colour, and a changed glyph's old shape
-    /// lingers, both fading as `exp(-age / afterglow)`.
-    pub afterglow: f32,
 }
 
 /// A second rain behind the main one: smaller cells, dim, soft (2–4, whose
@@ -424,7 +400,7 @@ pub struct Preset {
     /// three). The widest two only where they show:
     /// measured, they change nothing in 2 and 3's rain and
     /// flight (two passes each frame saved), and a lot where everything
-    /// glows (trace, golden, corridor, the operator's CRT).
+    /// glows (trace, golden, corridor).
     pub bloom_levels: u32,
     /// How much bloom is added.
     pub bloom_strength: f32,
@@ -435,8 +411,6 @@ pub struct Preset {
     pub high_pass: f32,
     /// Per-pixel noise against banding.
     pub dither: f32,
-    /// A CRT in front of the rain, for the operator look.
-    pub crt: Option<Crt>,
     /// A dim rain behind the main one.
     pub depth: Option<Depth>,
     /// Fly into 3D now and then (see `flight.rs`).
@@ -471,8 +445,11 @@ pub struct Preset {
     /// at the films' speed).
     pub flicker: f32,
     /// Whether the rain renews now and then, as one of the effects
-    /// (`effects::Kind::Renew`): the flat looks, Rain and Operator.
+    /// (`effects::Kind::Renew`): the flat look, Rain.
     pub renew: bool,
+    /// 1999's stammer (`rain::STAMMER_SLOT`): film 1's Rain, always (its
+    /// character, not an effect).
+    pub stammer: bool,
 }
 
 impl Preset {
@@ -532,13 +509,13 @@ impl Preset {
             trail_glow: 0.0,
             high_pass: 0.0,
             dither: 0.05,
-            crt: None,
             depth: None,
             trace: None,
             intro: false,
             fall_in: true,
             flicker: crate::trace::FLICKER,
             renew: false,
+            stammer: false,
             flight: false,
             endless: false,
             golden: false,
@@ -599,7 +576,6 @@ impl Preset {
             trail_glow: 0.0,
             high_pass: 0.1,
             dither: 0.05,
-            crt: None,
             depth: Some(Depth {
                 scale: 0.6,
                 dim: 0.6,
@@ -609,6 +585,7 @@ impl Preset {
             fall_in: true,
             flicker: crate::trace::FLICKER,
             renew: false,
+            stammer: false,
             flight: false,
             endless: false,
             golden: false,
@@ -666,7 +643,6 @@ impl Preset {
             trail_glow: 0.0,
             high_pass: 0.0,
             dither: 0.05,
-            crt: None,
             depth: Some(Depth {
                 scale: 0.6,
                 dim: 0.5,
@@ -676,6 +652,7 @@ impl Preset {
             fall_in: true,
             flicker: crate::trace::FLICKER,
             renew: false,
+            stammer: false,
             flight: false,
             endless: false,
             golden: false,
@@ -685,44 +662,6 @@ impl Preset {
             effect_every: crate::effects::SLOT,
             effect_only: 0,
         }
-    }
-}
-
-impl Preset {
-    /// This rain on an operator's monitor, measured on 1's
-    /// `still-operator-1-01-39`: strokes (39, 153, 64),
-    /// brightest (72, 230, 123), background (3, 4, 7) slightly blue,
-    /// vertical aperture-grille stripes modulating strokes by 30–40 %, soft
-    /// edges, a sideways smear. Grille density and the afterglow's time
-    /// constant are by eye (the film's grille is a camera close-up; the copy
-    /// is 60 fps with blended frames).
-    pub fn on_operator_screen(mut self) -> Preset {
-        // Everything glows here: the widest bloom shows.
-        self.bloom_levels = 5;
-        let rgb = |r: f32, g: f32, b: f32| [r / 255.0, g / 255.0, b / 255.0];
-        self.palette = Palette::from_rgb(&[
-            (0.0, rgb(3.0, 4.0, 7.0)),
-            (0.55, rgb(39.0, 153.0, 64.0)),
-            (1.0, rgb(110.0, 240.0, 150.0)),
-        ]);
-        self.flat = Some(0.55);
-        self.stroke = 0.0;
-        // The monitors show many empty columns.
-        self.gap_share = 0.35;
-        // Soft focus needs the bloom levels even where nothing blooms.
-        self.high_pass = 0.0;
-        self.depth = None;
-        self.crt = Some(Crt {
-            grille: 8.0,
-            grille_depth: 0.45,
-            soft: 0.6,
-            ghost: 0.55,
-            ghost_offset: 0.14,
-            // Long, chosen by eye against the film; e^-1 six to
-            // twelve cells behind the head at 1's speeds.
-            afterglow: 0.2,
-        });
-        self
     }
 }
 
@@ -824,7 +763,6 @@ impl Preset {
         self.bloom_size = 0.6;
         self.bloom_strength = 0.75;
         self.high_pass = 0.0;
-        self.crt = None;
         self.depth = None;
         self
     }
@@ -868,7 +806,6 @@ impl Preset {
         self.bloom_size = 0.5;
         self.high_pass = 0.0;
         self.depth = None;
-        self.crt = None;
         self
     }
 }
@@ -915,8 +852,7 @@ pub enum TuneError {
 const TUNABLE: &str = "columns, glyph_aspect, edge_crop, stroke, fall_speed, speed_min, drop_length, \
                        base_brightness, base_contrast, flat, head_share, gap_share, \
                        head_intensity, head_glow, bloom_size, bloom_levels, bloom_strength, trail_glow, high_pass, dither, \
-                       head_r, head_g, head_b, grille, grille_depth, soft, ghost, \
-                       ghost_offset, afterglow, failure, depth_scale, depth_dim, \
+                       head_r, head_g, head_b, failure, depth_scale, depth_dim, \
                        effects (0/1), effect_every (s), effect (1 squares, 3 sweep, 4 interference), intro (0/1)";
 
 impl Preset {
@@ -958,24 +894,6 @@ impl Preset {
                 "trail_glow" => &mut self.trail_glow,
                 "high_pass" => &mut self.high_pass,
                 "dither" => &mut self.dither,
-                "grille" | "grille_depth" | "soft" | "ghost" | "ghost_offset" | "afterglow" => {
-                    let crt = self.crt.get_or_insert(Crt {
-                        grille: 0.0,
-                        grille_depth: 0.0,
-                        soft: 0.0,
-                        ghost: 0.0,
-                        ghost_offset: 0.0,
-                        afterglow: 0.0,
-                    });
-                    match key {
-                        "grille" => &mut crt.grille,
-                        "grille_depth" => &mut crt.grille_depth,
-                        "soft" => &mut crt.soft,
-                        "ghost" => &mut crt.ghost,
-                        "ghost_offset" => &mut crt.ghost_offset,
-                        _ => &mut crt.afterglow,
-                    }
-                }
                 "failure" => match self.trace.as_mut() {
                     Some(chance) => chance,
                     None => continue,
@@ -1052,7 +970,7 @@ mod tests {
         assert_eq!(Film::Three.preset().bloom_levels, 3);
         assert_eq!(Film::One.preset().bloom_levels, 5);
         assert_eq!(Film::Four.preset().bloom_levels, 5);
-        for look in [Look::Operator, Look::Trace, Look::Golden, Look::Corridor] {
+        for look in [Look::Trace, Look::Golden, Look::Corridor] {
             assert_eq!(Film::Two.preset_in(look).bloom_levels, 5, "{look:?}");
         }
     }
@@ -1134,24 +1052,21 @@ mod tests {
     }
 
     #[test]
-    fn operator_screens() {
+    fn the_rain_is_the_films_own() {
         let rain = Film::One.preset_in(Look::Rain);
         // The film's rain, renewing now and then.
         assert!(rain.renew);
         assert_eq!(
             Preset {
                 renew: false,
+                stammer: false,
                 ..rain.clone()
             },
             Film::One.preset()
         );
-        assert!(rain.crt.is_none());
-        let op = Film::One.preset_in(Look::Operator);
-        let crt = op.crt.expect("a monitor");
-        assert!(crt.afterglow > 0.0 && crt.grille > 0.0);
-        let mut p = Film::Two.preset();
-        p.tune("afterglow=0.1").unwrap();
-        assert_eq!(p.crt.map(|c| c.afterglow), Some(0.1));
+        // Renewing in the flat rain only.
+        assert!(!Film::One.preset_in(Look::Flight).renew);
+        assert!(!Film::One.preset_in(Look::Trace).renew);
     }
 
     #[test]

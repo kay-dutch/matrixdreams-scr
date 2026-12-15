@@ -21,9 +21,9 @@ pub struct Settings {
     pub version: u32,
     /// Which film's rain: "1" to "4".
     pub film: Film,
-    /// "rain", "operator" (the rain on an operator's CRT), "trace" (1's
-    /// trace program, now and then ending in SYSTEM FAILURE) or "flight"
-    /// (the rain, now and then flying into 3D).
+    /// "rain", "trace" (1's trace program, now and then ending in SYSTEM
+    /// FAILURE) or "flight" (the rain, now and then flying into 3D), and
+    /// the other looks of [`Look`].
     pub look: Look,
     /// Effects now and then (squares, sweeps, interference), in
     /// the looks that have them.
@@ -231,8 +231,8 @@ impl Settings {
         Ok(format!(
             "# Matrix Dreams settings. Keys:\n\
              #   film      \"1\" The Matrix, \"2\" Reloaded, \"3\" Revolutions, \"4\" Resurrections\n\
-             #   look      \"rain\", \"operator\" (on an operator's CRT), \"trace\"\n\
-             #             (1's trace program), \"flight\" (the rain, flying into 3D)\n\
+             #   look      \"rain\", \"trace\" (1's trace program),\n\
+             #             \"flight\" (the rain, flying into 3D)\n\
              #             \"golden\" (the flight as golden light) or \"corridor\"\n\
              #             (Neo-vision: a corridor of code)\n\
              #   effects   true or false: squares, sweeps, interference\n\
@@ -272,10 +272,10 @@ mod tests {
 
     #[test]
     fn lenient_parsing_and_normalisation() {
-        assert_eq!(
-            Settings::parse("look = \"operator\"").unwrap().look,
-            Look::Operator
-        );
+        // The operator look, retired, reads as the rain: the rest of the
+        // file still counts.
+        let s = Settings::parse("film = \"1\"\nlook = \"operator\"\neffects = false").unwrap();
+        assert_eq!((s.film, s.look, s.effects), (Film::One, Look::Rain, false));
         assert_eq!(
             Settings::parse("look = \"trace-failure\"").unwrap().look,
             Look::Trace
@@ -359,7 +359,7 @@ mod tests {
             None
         );
         // Not the other looks or films.
-        for (film, look) in [(Film::Two, Look::Rain), (Film::One, Look::Operator)] {
+        for (film, look) in [(Film::Two, Look::Rain), (Film::One, Look::Trace)] {
             let other = Settings {
                 film,
                 look,

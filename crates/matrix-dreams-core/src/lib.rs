@@ -88,7 +88,7 @@ mod tests {
         assert!((at(FALL_IN / 2.0) - 0.5).abs() < 1e-6);
         assert_eq!(at(FALL_IN + 1.0), 1.0);
         for film in [Film::One, Film::Two, Film::Three, Film::Four] {
-            for look in [Look::Rain, Look::Operator, Look::Flight, Look::Golden] {
+            for look in [Look::Rain, Look::Flight, Look::Golden] {
                 assert!(film.preset_in(look).fall_in, "{film:?} {look:?}");
             }
             for look in [Look::Trace, Look::Flight3d, Look::Golden3d, Look::Corridor] {
