@@ -253,7 +253,8 @@ fn dump(cli: &Cli, settings: &Settings, path: &std::path::Path) -> Result<()> {
             picture[at..end].copy_from_slice(&row[..end - at]);
         }
     }
-    if preset.effects {
+    let pool = matrix_dreams_core::effects::Pool::of(&preset);
+    if pool.any() {
         let only = matrix_dreams_core::effects::KINDS
             .iter()
             .find(|k| **k as u32 == preset.effect_only)
@@ -263,7 +264,7 @@ fn dump(cli: &Cli, settings: &Settings, path: &std::path::Path) -> Result<()> {
             cli.seconds as f32,
             only,
             preset.effect_every,
-            preset.renew,
+            pool,
         ) {
             tracing::info!(kind = ?e.kind, age = e.age, at = ?e.at, "effect under way");
         }

@@ -98,6 +98,8 @@ impl Film {
         preset.stammer = self == Film::One && look == Look::Rain;
         // Our own 3D effects: the tear, in the flights that leave a wall.
         preset.tear = preset.flight && !preset.endless;
+        // ... and the column wave, in the plain rain.
+        preset.lift = look == Look::Rain;
         preset
     }
 
@@ -463,6 +465,9 @@ pub struct Preset {
     /// rather than breaking up everywhere at once: the flights with walls,
     /// with the "3D effects" setting on.
     pub tear: bool,
+    /// The column wave now and then (`lift`): the plain rain looks, with
+    /// the "3D effects" setting on; not in the showcase.
+    pub lift: bool,
 }
 
 impl Preset {
@@ -530,6 +535,7 @@ impl Preset {
             renew: false,
             stammer: false,
             tear: false,
+            lift: false,
             flight: false,
             endless: false,
             golden: false,
@@ -601,6 +607,7 @@ impl Preset {
             renew: false,
             stammer: false,
             tear: false,
+            lift: false,
             flight: false,
             endless: false,
             golden: false,
@@ -669,6 +676,7 @@ impl Preset {
             renew: false,
             stammer: false,
             tear: false,
+            lift: false,
             flight: false,
             endless: false,
             golden: false,
@@ -687,6 +695,7 @@ impl Preset {
     /// chosen on their own).
     pub fn in_showcase(mut self) -> Preset {
         self.effects = false;
+        self.lift = false;
         self.figure = false;
         self.intro = false;
         self.fall_in = false;
@@ -695,13 +704,14 @@ impl Preset {
 
     /// Whether the "3D effects" switch changes anything in this look.
     pub fn has_3d_effects(&self) -> bool {
-        self.tear
+        self.tear || self.lift
     }
 
     /// With the "3D effects" setting (our own, not the films': the
     /// flight's tear): off, the wall breaks up everywhere at once.
     pub fn with_3d(mut self, on: bool) -> Preset {
         self.tear &= on;
+        self.lift &= on;
         self
     }
 
@@ -881,7 +891,8 @@ const TUNABLE: &str = "columns, glyph_aspect, edge_crop, stroke, fall_speed, spe
                        base_brightness, base_contrast, flat, head_share, gap_share, \
                        head_intensity, head_glow, bloom_size, bloom_levels, bloom_strength, trail_glow, high_pass, dither, \
                        head_r, head_g, head_b, failure, depth_scale, depth_dim, \
-                       effects (0/1), effect_every (s), effect (1 squares, 3 sweep, 4 interference), intro (0/1)";
+                       effects (0/1), effect_every (s), effect (1 squares, 3 sweep, 4 interference, 5 renew, 6 wave), intro (0/1), \
+                       wave (0/1: the column wave, one after another)";
 
 impl Preset {
     /// Apply overrides like `head_glow=3,columns=50` (for tuning by eye;
@@ -943,6 +954,16 @@ impl Preset {
                 "effect_every" => &mut self.effect_every,
                 "intro" => {
                     self.intro = v > 0.0;
+                    continue;
+                }
+                "wave" => {
+                    // One wave after another (the effects' forced kind).
+                    self.lift = v > 0.0;
+                    self.effect_only = if v > 0.0 {
+                        crate::effects::Kind::Wave as u32
+                    } else {
+                        0
+                    };
                     continue;
                 }
                 "effect" => {
@@ -1049,15 +1070,13 @@ mod tests {
             }
             assert!(variation_has_3d_effects(film, Look::Flight));
             assert!(variation_has_3d_effects(film, Look::Showcase));
-            assert!(!variation_has_3d_effects(film, Look::Rain));
-            // No wall to tear: the endless 3D looks; nothing 3D: the rest.
-            for look in [
-                Look::Flight3d,
-                Look::Golden3d,
-                Look::Rain,
-                Look::Trace,
-                Look::Corridor,
-            ] {
+            // The rain has the column wave (not in the showcase).
+            let rain = film.preset_in(Look::Rain);
+            assert!(rain.lift && rain.has_3d_effects() && !rain.tear);
+            assert!(!rain.clone().with_3d(false).lift && !rain.in_showcase().lift);
+            assert!(variation_has_3d_effects(film, Look::Rain));
+            // No wall to tear, no flat rain: the endless 3D looks and the rest.
+            for look in [Look::Flight3d, Look::Golden3d, Look::Trace, Look::Corridor] {
                 assert!(!film.preset_in(look).has_3d_effects(), "{film:?} {look:?}");
             }
         }
@@ -1112,6 +1131,7 @@ mod tests {
             Preset {
                 renew: false,
                 stammer: false,
+                lift: false,
                 ..rain.clone()
             },
             Film::One.preset()

@@ -1390,6 +1390,8 @@ impl SettingsSheet {
             iv.variation.setAction(Some(sel!(variationChanged:)));
             iv.effects.setTarget(Some(&this));
             iv.effects.setAction(Some(sel!(variationChanged:)));
+            iv.effects_3d.setTarget(Some(&this));
+            iv.effects_3d.setAction(Some(sel!(variationChanged:)));
         }
         this.update_effects();
 
@@ -1499,8 +1501,11 @@ impl SettingsSheet {
         let preset = film.preset_in(look);
         let (has, timed) = (preset.has_effects(), preset.effects);
         iv.effects.setEnabled(has);
+        // The frequency sets the one schedule of every effect: the films'
+        // with Effects on, the column wave with 3D effects on.
+        let wave_on = preset.lift && iv.effects_3d.state() == NSControlStateValueOn;
         iv.frequency
-            .setEnabled(timed && iv.effects.state() == NSControlStateValueOn);
+            .setEnabled((timed && iv.effects.state() == NSControlStateValueOn) || wave_on);
         iv.effects_3d
             .setEnabled(variation_has_3d_effects(film, look));
     }

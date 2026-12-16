@@ -11,6 +11,7 @@ use matrix_dreams_core::effects;
 use matrix_dreams_core::figure;
 use matrix_dreams_core::film::{Change, GlyphSet, Preset};
 use matrix_dreams_core::flight;
+use matrix_dreams_core::lift;
 use matrix_dreams_core::title;
 use matrix_dreams_core::trace::{FILM_CALL, Intro, Style, Trace};
 use matrix_dreams_core::world::Grid;
@@ -141,6 +142,12 @@ struct RainUniform {
     /// both ways from the origin, 1 rightward, 2 leftward), the curl's
     /// radius (world points; 0: no tear).
     tear: [f32; 4],
+    /// The column wave (`matrix_dreams_core::lift`): its crest's x and its
+    /// half width (world points), the crest's rise (0: none), -.
+    lift: [f32; 4],
+    /// The torn wall's page (`FlightState::page`, 0 flat to 1 gone), -, -,
+    /// -.
+    page: [f32; 4],
     /// The title (`matrix_dreams_core::title`): shown (1/0), the image's
     /// height over its width, its padding as a share of its height, the
     /// title's width in z0.
@@ -1278,7 +1285,11 @@ impl Renderer {
         let mut layer_f = [[0.0f32; 4]; LAYERS];
         let mut layer_u = [[0u32; 4]; LAYERS];
         let layers = if preset.flight {
-            flight::layers(frame.seed, flight, preset.tear && flight.walls)
+            flight::layers(
+                frame.seed,
+                flight,
+                preset.tear && flight.walls && flight.page > 0.0,
+            )
         } else {
             Vec::new()
         };
@@ -1291,21 +1302,20 @@ impl Renderer {
         } else {
             None
         };
-        let effect = if preset.effects {
+        // Every effect on one schedule: the films' (Effects) and our own
+        // column wave (3D effects), never two at once.
+        let pool = effects::Pool::of(preset);
+        let effect = if pool.any() {
             let only = effects::KINDS
                 .iter()
                 .find(|k| **k as u32 == preset.effect_only)
                 .copied();
-            effects::at(
-                frame.seed,
-                frame.time,
-                only,
-                preset.effect_every,
-                preset.renew,
-            )
+            effects::at(frame.seed, frame.time, only, preset.effect_every, pool)
         } else {
             None
         };
+        // The column wave, in the plain rain only (not while flying).
+        let lift = effect.filter(|e| e.kind == effects::Kind::Wave && !preset.flight);
         let rain = RainUniform {
             origin: [frame.origin[0] as f32, frame.origin[1] as f32],
             cell: [frame.grid.cell_w as f32, frame.grid.cell_h as f32],
@@ -1375,7 +1385,7 @@ impl Renderer {
                 frame.desk[1] as f32,
             ],
             fx2: [frame.desk[3] as f32, 0.0, 0.0, 0.0],
-            tear: if preset.tear && flight.walls {
+            tear: if preset.tear && flight.walls && flight.page > 0.0 {
                 // Each cycle tears its own way: from the middle of the
                 // main screen outward (half the time), or from the left or
                 // right edge of the desk across every screen.
@@ -1395,6 +1405,26 @@ impl Renderer {
                 }
             } else {
                 [0.0; 4]
+            },
+            page: [flight.page, 0.0, 0.0, 0.0],
+            lift: match lift {
+                Some(l) => {
+                    let half = lift::HALF_WIDTH * frame.z0 as f32;
+                    let (left, width) = (frame.desk[0] as f32, frame.desk[2] as f32);
+                    let progress = l.age / lift::DURATION;
+                    let s = if l.dir > 0.0 {
+                        progress
+                    } else {
+                        1.0 - progress
+                    };
+                    [
+                        left - half + s * (width + 2.0 * half),
+                        half,
+                        lift::LIFT,
+                        0.0,
+                    ]
+                }
+                None => [0.0; 4],
             },
             festive: {
                 let head = figure.map_or([0.0, 1.0], |f| {
@@ -1850,7 +1880,13 @@ fn renewal(preset: &Preset, frame: &Frame) -> effects::Renewal {
         .iter()
         .find(|k| **k as u32 == preset.effect_only)
         .copied();
-    effects::renewal(frame.seed, frame.time, only, preset.effect_every)
+    effects::renewal(
+        frame.seed,
+        frame.time,
+        only,
+        preset.effect_every,
+        effects::Pool::of(preset),
+    )
 }
 
 /// Render one frame offscreen and return it as RGBA8 rows.

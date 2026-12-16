@@ -43,6 +43,8 @@ struct Rain {
     fig1: vec4<f32>,         // corridor figure: alpha (0 = none), height (z0), hand on hip (0..1), atlas frame + 1 (0 = drawn)
     festive: vec4<f32>,      // the Christmas hat: on (1/0), the figure's head top (x, y in her heights), -
     tear: vec4<f32>,         // the flight's tear: origin x, run (world points), way (0 both, 1 rightward, 2 leftward), curl radius (world points; 0: none)
+    lift: vec4<f32>,         // the column wave: crest x, half width (world points), the crest's rise (0: none), -
+    page: vec4<f32>,         // the torn wall's page: 0 flat to 1 gone, -, -, -
     title0: vec4<f32>,       // title: shown (1/0), image height / width, padding / height, width (z0)
     title1: vec4<f32>,       // title: its centre and eye, the main screen's centre (world points); where the title's letters end (share of the image's height), -
     title_bands: array<vec4<f32>, 4>, // title bands, top first: depth (z0), offset x, y (z0), alpha
@@ -435,10 +437,49 @@ fn tear_dist(x: f32) -> vec2<f32> {
     return vec2<f32>(abs(x - u.tear.x), select(-1.0, 1.0, x >= u.tear.x));
 }
 
-// The front's distance from the origin: from a curl's width before it at
-// the reveal's start to past the far edge at its end.
+// The front's distance from the origin: from a curl's width before it as
+// the page starts to turn to past the far edge once it has (the page runs
+// on its own, brisker clock: `FlightState::page`).
 fn tear_front() -> f32 {
-    return u.flight1.x * (u.tear.y + 2.0 * u.tear.w) - u.tear.w;
+    return u.page.x * (u.tear.y + 2.0 * u.tear.w) - u.tear.w;
+}
+
+// The column wave (matrix-dreams-core's `lift.rs`): how far column `c`
+// rises, from its centre's distance to the crest (a raised cosine).
+fn lift_of(c: i32) -> f32 {
+    let x = (f32(c) + 0.5) * u.cell.x;
+    let d = min(abs(x - u.lift.x) / u.lift.y, 1.0);
+    return u.lift.z * 0.5 * (1.0 + cos(3.14159265 * d));
+}
+
+// The flat rain at `world` with the column wave passing: each column a
+// rigid strip, raised toward the eye by its lift, so it grows about its
+// centre across and about the eye's height down, a little brighter; a
+// raised strip covers its neighbours' edges (the highest wins). A lift of
+// at most a tenth widens a strip by at most a ninth, so the column here
+// and the two beside it are all that can cover this point.
+fn lifted(world: vec2<f32>, c0: i32, px_range: f32) -> vec2<f32> {
+    var best = c0;
+    var best_lift = -1.0;
+    for (var k = -1; k <= 1; k++) {
+        let c = c0 + k;
+        let h = lift_of(c);
+        let centre = (f32(c) + 0.5) * u.cell.x;
+        if (abs(world.x - centre) * (1.0 - h) <= 0.5 * u.cell.x && h > best_lift) {
+            best = c;
+            best_lift = h;
+        }
+    }
+    let h = max(best_lift, 0.0);
+    let s = 1.0 - h;
+    let centre = (f32(best) + 0.5) * u.cell.x;
+    let fy = (u.flight0.y + (world.y - u.flight0.y) * s) / u.cell.y;
+    let r = i32(floor(fy));
+    let uv = vec2<f32>((world.x - centre) * s / u.cell.x + 0.5, fy - floor(fy));
+    let cell_centre = vec2<f32>(centre, (f32(r) + 0.5) * u.cell.y);
+    let v = shade_fx(best, r, uv, u.time, max(px_range / s, 1.0), effect(cell_centre));
+    // Nearer, a little brighter.
+    return v * (1.0 + 3.0 * h);
 }
 
 fn flight(world: vec2<f32>, px_range: f32) -> vec2<f32> {
@@ -979,8 +1020,12 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         // The flat depth layer gives way to the real depth.
         depth_share = 1.0 - select(u.flight1.x, tear_behind, u.tear.w > 0.0);
     } else {
-        let centre = (vec2<f32>(f32(c), f32(r)) + 0.5) * u.cell;
-        v = shade_fx(c, r, uv, u.time, px_range, effect(centre));
+        if (u.lift.z > 0.0) {
+            v = lifted(world, c, px_range);
+        } else {
+            let centre = (vec2<f32>(f32(c), f32(r)) + 0.5) * u.cell;
+            v = shade_fx(c, r, uv, u.time, px_range, effect(centre));
+        }
     }
     var depth = 0.0;
     if (u.depth_scale > 0.0 && depth_share > 0.0) {

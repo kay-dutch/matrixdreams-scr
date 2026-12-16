@@ -30,6 +30,11 @@ pub const FLAT: f32 = 45.0;
 pub const FIRST_FLAT: f32 = 18.0;
 /// Seconds the wall takes to break up while the camera speeds up.
 pub const BREAK: f32 = 8.0;
+/// Seconds the torn wall's page turn takes to cross the desk (the "3D
+/// effects" tear) at the start of the break: briskly, as the column wave
+/// crosses (`crate::lift::DURATION`). The arrival does without: the next
+/// wall gathers as it always has.
+pub const PAGE: f32 = crate::lift::DURATION;
 /// Seconds of flight at cruising speed.
 pub const CRUISE: f32 = 50.0;
 /// Seconds the camera takes to slow to a stop before the next wall.
@@ -52,6 +57,10 @@ pub struct FlightState {
     pub travel: f32,
     /// How much of the field shows: 0 flat (the wall only), 1 in flight.
     pub reveal: f32,
+    /// How far the torn wall's page has turned: 0 flat, 1 gone; over
+    /// [`PAGE`] seconds, faster than the reveal. 0 again for the arrival,
+    /// which gathers the next wall without the tear.
+    pub page: f32,
     /// Whether every [`LAYERS_PER_CYCLE`]th layer is a wall (the flight
     /// into 3D); the endless flight has none.
     pub walls: bool,
@@ -70,25 +79,27 @@ pub fn at(t: f32) -> FlightState {
     let local = t - cycle * CYCLE;
     let wall = cycle as u32 * LAYERS_PER_CYCLE;
     let v = cruise_speed();
-    let (travel, reveal) = if local < FLAT {
-        (0.0, 0.0)
+    let (travel, reveal, page) = if local < FLAT {
+        (0.0, 0.0, 0.0)
     } else if local < FLAT + BREAK {
         let x = local - FLAT;
-        (v * x * x / (2.0 * BREAK), ease(x / BREAK))
+        (v * x * x / (2.0 * BREAK), ease(x / BREAK), ease(x / PAGE))
     } else if local < FLAT + BREAK + CRUISE {
         let x = local - FLAT - BREAK;
-        (v * BREAK / 2.0 + v * x, 1.0)
+        (v * BREAK / 2.0 + v * x, 1.0, 1.0)
     } else {
         let x = local - FLAT - BREAK - CRUISE;
         (
             v * BREAK / 2.0 + v * CRUISE + v * x - v * x * x / (2.0 * ARRIVE),
             1.0 - ease(x / ARRIVE),
+            0.0,
         )
     };
     FlightState {
         wall,
         travel,
         reveal,
+        page,
         walls: true,
     }
 }
@@ -112,6 +123,7 @@ pub fn endless(t: f32) -> FlightState {
         wall: cycle as u32 * LAYERS_PER_CYCLE,
         travel: cruise_speed() * (t - cycle * period),
         reveal: 1.0,
+        page: 1.0,
         walls: false,
     }
 }
@@ -209,6 +221,28 @@ pub fn layers(seed: u32, state: FlightState, torn: bool) -> Vec<Layer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_turns_briskly_and_the_arrival_does_without() {
+        let start = FIRST_FLAT;
+        assert_eq!(at(start - 0.01).page, 0.0);
+        // Turned within PAGE seconds, while the break goes on.
+        assert!((at(start + PAGE).page - 1.0).abs() < 1e-6);
+        assert!(at(start + PAGE).reveal < 1.0);
+        assert!(at(start + PAGE / 2.0).page > at(start + PAGE / 2.0).reveal);
+        // Whole through the cruise; none in the arrival.
+        let arrive = start + BREAK + CRUISE;
+        assert_eq!(at(arrive - 1.0).page, 1.0);
+        assert_eq!(at(arrive + 0.01).page, 0.0);
+        assert_eq!(at(arrive + ARRIVE - 0.01).page, 0.0);
+        // Never back and forth within a phase.
+        let mut last = 0.0;
+        for i in 0..((PAGE * 100.0) as u32) {
+            let p = at(start + i as f32 / 100.0).page;
+            assert!(p >= last);
+            last = p;
+        }
+    }
 
     #[test]
     fn layers_are_the_wall_alone_when_flat() {

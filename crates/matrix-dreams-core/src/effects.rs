@@ -78,16 +78,74 @@ pub enum Kind {
     /// The flat looks only (`Preset::renew`); drawn by the renderer as two
     /// layers, not by the rain shader.
     Renew = 5,
+    /// The column wave, one of our own 3D effects (the "3D effects"
+    /// setting; see `crate::lift`): the plain rain's columns rise toward
+    /// the viewer as a wave crosses the desk. Drawn by the rain shader's
+    /// flat path from its own uniform, not by `effect()`.
+    Wave = 6,
 }
 
 /// Every kind, for looking one up by number. (Rezmason's circles and
 /// thunder are left out: they are not in the films.)
-pub const KINDS: [Kind; 4] = [Kind::Squares, Kind::Sweep, Kind::Interference, Kind::Renew];
+pub const KINDS: [Kind; 5] = [
+    Kind::Squares,
+    Kind::Sweep,
+    Kind::Interference,
+    Kind::Renew,
+    Kind::Wave,
+];
 
-/// The kinds a look picks from: all of them where the rain may renew,
-/// else all but [`Kind::Renew`].
-fn pickable(renew: bool) -> &'static [Kind] {
-    if renew { &KINDS } else { &KINDS[..3] }
+/// The effects a look may show, all on one schedule so that at most one
+/// is under way at a time and the frequency governs them all: the films'
+/// (squares, sweep, interference, and where the rain may renew, the
+/// renewal) with the Effects setting on, the column wave with the "3D
+/// effects" setting on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pool {
+    /// The films' effects: squares, sweep, interference.
+    pub film: bool,
+    /// The rain's renewal (with `film`).
+    pub renew: bool,
+    /// The column wave.
+    pub wave: bool,
+}
+
+impl Pool {
+    /// The pool of `preset`'s look and settings.
+    pub fn of(preset: &crate::film::Preset) -> Pool {
+        Pool {
+            film: preset.effects,
+            renew: preset.effects && preset.renew,
+            wave: preset.lift,
+        }
+    }
+
+    /// Whether `kind` is in the pool.
+    pub fn has(self, kind: Kind) -> bool {
+        match kind {
+            Kind::Squares | Kind::Sweep | Kind::Interference => self.film,
+            Kind::Renew => self.renew,
+            Kind::Wave => self.wave,
+        }
+    }
+
+    /// Whether anything is.
+    pub fn any(self) -> bool {
+        KINDS.iter().any(|&k| self.has(k))
+    }
+
+    /// The kinds in the pool, in [`KINDS`] order, and how many.
+    fn kinds(self) -> ([Kind; KINDS.len()], usize) {
+        let mut out = [Kind::Squares; KINDS.len()];
+        let mut n = 0;
+        for k in KINDS {
+            if self.has(k) {
+                out[n] = k;
+                n += 1;
+            }
+        }
+        (out, n)
+    }
 }
 
 impl Kind {
@@ -99,6 +157,7 @@ impl Kind {
             Kind::Sweep => 5.0,
             Kind::Interference => 6.5,
             Kind::Renew => crate::FALL_IN,
+            Kind::Wave => crate::lift::DURATION,
         }
     }
 }
@@ -113,7 +172,8 @@ pub struct Effect {
     /// Where on the desk it starts, as shares (0..1) of the desk's width
     /// and height.
     pub at: [f32; 2],
-    /// Left to right (1) or right to left (-1), for the sweep.
+    /// Left to right (1) or right to left (-1), for the sweep and the
+    /// wave.
     pub dir: f32,
 }
 
@@ -134,33 +194,35 @@ fn slot(only: Option<Kind>, every: f32) -> f32 {
 }
 
 /// The effect in slot `k`, if any: kind and start time.
-fn planned(seed: u32, k: u32, only: Option<Kind>, every: f32, renew: bool) -> Option<(Kind, f32)> {
+fn planned(seed: u32, k: u32, only: Option<Kind>, every: f32, pool: Pool) -> Option<(Kind, f32)> {
     let h = |s: u32| unit(hash(seed, s, k, 0, 0));
     if only.is_none() && h(salt::HAS) >= CHANCE {
         return None;
     }
-    // Forcing a renewal in a look that does not renew: nothing.
-    if only == Some(Kind::Renew) && !renew {
+    // Forcing a kind the look does not have: nothing.
+    if only.is_some_and(|o| !pool.has(o)) {
         return None;
     }
-    let kinds = pickable(renew);
-    let kind =
-        only.unwrap_or(kinds[(hash(seed, salt::KIND, k, 0, 0) % kinds.len() as u32) as usize]);
+    let (kinds, n) = pool.kinds();
+    if n == 0 {
+        return None;
+    }
+    let kind = only.unwrap_or(kinds[(hash(seed, salt::KIND, k, 0, 0) % n as u32) as usize]);
     // Anywhere in the slot that leaves room to finish.
     let slot = slot(only, every);
     let start = FIRST + k as f32 * slot + h(salt::WHEN) * (slot - kind.duration()).max(0.0);
     Some((kind, start))
 }
 
-/// The effect under way at `t`, if any, with slots of `every` seconds (see
-/// [`Frequency::slot`]); `only` forces every slot to hold one of that kind
-/// (for trying them); `renew`: whether the rain may renew in this look.
-pub fn at(seed: u32, t: f32, only: Option<Kind>, every: f32, renew: bool) -> Option<Effect> {
+/// The effect under way at `t`, if any, from `pool`, with slots of
+/// `every` seconds (see [`Frequency::slot`]); `only` forces every slot to
+/// hold one of that kind (for trying them).
+pub fn at(seed: u32, t: f32, only: Option<Kind>, every: f32, pool: Pool) -> Option<Effect> {
     if t < FIRST {
         return None;
     }
     let k = ((t - FIRST) / slot(only, every)).floor() as u32;
-    let (kind, start) = planned(seed, k, only, every, renew)?;
+    let (kind, start) = planned(seed, k, only, every, pool)?;
     let age = t - start;
     if age < 0.0 || age >= kind.duration() {
         return None;
@@ -191,10 +253,11 @@ pub struct Renewal {
     pub progress: Option<f32>,
 }
 
-/// The renewals by `t` under the same schedule as [`at`] (with `renew`
-/// on): every slot up to `t` looked at, so it costs a few hashes per slot
-/// gone by (a slot is 10 s or more).
-pub fn renewal(seed: u32, t: f32, only: Option<Kind>, every: f32) -> Renewal {
+/// The renewals by `t` under the same schedule as [`at`] with the same
+/// `pool` (it must be, or the two would pick differently): every slot up
+/// to `t` looked at, so it costs a few hashes per slot gone by (a slot is
+/// 10 s or more).
+pub fn renewal(seed: u32, t: f32, only: Option<Kind>, every: f32, pool: Pool) -> Renewal {
     let mut done = 0;
     if t < FIRST {
         return Renewal {
@@ -204,7 +267,7 @@ pub fn renewal(seed: u32, t: f32, only: Option<Kind>, every: f32) -> Renewal {
     }
     let current = ((t - FIRST) / slot(only, every)).floor() as u32;
     for k in 0..=current {
-        if let Some((Kind::Renew, start)) = planned(seed, k, only, every, true) {
+        if let Some((Kind::Renew, start)) = planned(seed, k, only, every, pool) {
             let age = t - start;
             if age >= Kind::Renew.duration() {
                 done += 1;
@@ -236,6 +299,19 @@ pub fn renewed_seed(seed: u32, n: u32) -> u32 {
 mod tests {
     use super::*;
 
+    /// The films' effects, no renewal, no wave.
+    const FILM: Pool = Pool {
+        film: true,
+        renew: false,
+        wave: false,
+    };
+    /// With the renewal.
+    const RENEWING: Pool = Pool {
+        film: true,
+        renew: true,
+        wave: false,
+    };
+
     #[test]
     fn effects_come_now_and_then_and_never_overlap() {
         let seed = 11;
@@ -244,7 +320,7 @@ mod tests {
         let steps = 20_000;
         for i in 0..steps {
             let t = i as f32 * 0.1;
-            let e = at(seed, t, None, SLOT, false);
+            let e = at(seed, t, None, SLOT, FILM);
             if let Some(e) = e {
                 busy += 1;
                 kinds.insert(e.kind as u32);
@@ -256,17 +332,17 @@ mod tests {
             }
             last = e;
         }
-        assert_eq!(kinds.len(), KINDS.len() - 1, "every kind but Renew");
+        assert_eq!(kinds.len(), 3, "the films' kinds, no renewal, no wave");
         // Roughly CHANCE × mean duration / SLOT of the time.
         let share = busy as f32 / steps as f32;
         assert!((0.12..0.35).contains(&share), "{share}");
-        assert!(at(seed, FIRST - 0.1, None, SLOT, false).is_none());
+        assert!(at(seed, FIRST - 0.1, None, SLOT, FILM).is_none());
     }
 
     #[test]
     fn the_rain_renews_now_and_then_and_hands_over_seamlessly() {
         let seed = 21;
-        let mut last = renewal(seed, 0.0, None, SLOT);
+        let mut last = renewal(seed, 0.0, None, SLOT, RENEWING);
         assert_eq!(
             last,
             Renewal {
@@ -277,10 +353,10 @@ mod tests {
         let mut renewals = 0;
         for i in 0..72_000 {
             let t = i as f32 * 0.1;
-            let now = renewal(seed, t, None, SLOT);
+            let now = renewal(seed, t, None, SLOT, RENEWING);
             // The schedule and the renewals agree: Renew is under way
             // exactly while a renewal is.
-            let e = at(seed, t, None, SLOT, true);
+            let e = at(seed, t, None, SLOT, RENEWING);
             assert_eq!(
                 e.is_some_and(|e| e.kind == Kind::Renew),
                 now.progress.is_some(),
@@ -307,7 +383,7 @@ mod tests {
         assert!((30..100).contains(&renewals), "{renewals}");
         // Without renewing (the other looks) the schedule never picks it.
         assert!((0..72_000).all(|i| {
-            at(seed, i as f32 * 0.1, None, SLOT, false).is_none_or(|e| e.kind != Kind::Renew)
+            at(seed, i as f32 * 0.1, None, SLOT, FILM).is_none_or(|e| e.kind != Kind::Renew)
         }));
         let seeds: std::collections::HashSet<u32> =
             (0..50).map(|n| renewed_seed(seed, n)).collect();
@@ -316,12 +392,58 @@ mod tests {
     }
 
     #[test]
+    fn one_schedule_for_every_effect_never_two_at_once() {
+        let all = Pool {
+            film: true,
+            renew: true,
+            wave: true,
+        };
+        let waves_only = Pool {
+            film: false,
+            renew: false,
+            wave: true,
+        };
+        let (mut seen, mut waves) = (std::collections::HashSet::new(), 0);
+        for i in 0..72_000 {
+            let t = i as f32 * 0.1;
+            // One effect at a time from the whole pool: `at` picks one per
+            // slot, so a wave can never run beside another effect.
+            if let Some(e) = at(13, t, None, SLOT, all) {
+                seen.insert(e.kind as u32);
+            }
+            // With only the wave enabled, the same slots hold only waves.
+            if let Some(e) = at(13, t, None, SLOT, waves_only) {
+                assert_eq!(e.kind, Kind::Wave);
+                waves += 1;
+            }
+            // And with nothing enabled, nothing.
+            let none = Pool {
+                film: false,
+                renew: false,
+                wave: false,
+            };
+            assert!(at(13, t, None, SLOT, none).is_none());
+        }
+        assert_eq!(seen.len(), KINDS.len(), "every kind comes: {seen:?}");
+        assert!(waves > 0);
+        // The renewal walks the same schedule only with the same pool.
+        let r = renewal(13, 7_000.0, None, SLOT, all);
+        let count = (0..70_000)
+            .filter(|&i| {
+                let t = i as f32 * 0.1;
+                at(13, t, None, SLOT, all).is_some_and(|e| e.kind == Kind::Renew && e.age < 0.1)
+            })
+            .count() as u32;
+        assert!(r.done.abs_diff(count) <= 1, "{} vs {count}", r.done);
+    }
+
+    #[test]
     fn frequency_sets_how_often() {
         let count = |f: Frequency| {
             let mut starts = 0;
             let mut was = false;
             for i in 0..36_000 {
-                let now = at(5, i as f32 * 0.1, None, f.slot(), false).is_some();
+                let now = at(5, i as f32 * 0.1, None, f.slot(), FILM).is_some();
                 starts += u32::from(now && !was);
                 was = now;
             }
@@ -345,14 +467,14 @@ mod tests {
     #[test]
     fn forcing_a_kind() {
         let kinds: Vec<Kind> = (0..200)
-            .filter_map(|i| at(3, FIRST + i as f32 * 0.5, Some(Kind::Squares), SLOT, false))
+            .filter_map(|i| at(3, FIRST + i as f32 * 0.5, Some(Kind::Squares), SLOT, FILM))
             .map(|e| e.kind)
             .collect();
         assert!(!kinds.is_empty());
         assert!(kinds.iter().all(|&k| k == Kind::Squares));
         // Squares start anywhere on the desk, inside a margin.
         let spots: Vec<[f32; 2]> = (0..400)
-            .filter_map(|i| at(3, FIRST + i as f32 * 0.5, Some(Kind::Squares), SLOT, false))
+            .filter_map(|i| at(3, FIRST + i as f32 * 0.5, Some(Kind::Squares), SLOT, FILM))
             .map(|e| e.at)
             .collect();
         assert!(

@@ -16,6 +16,7 @@ pub mod effects;
 pub mod figure;
 pub mod film;
 pub mod flight;
+pub mod lift;
 pub mod machine;
 pub mod pace;
 pub mod rain;

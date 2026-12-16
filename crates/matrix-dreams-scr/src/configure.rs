@@ -200,7 +200,15 @@ impl Dialog {
         // SAFETY: live controls of this dialog.
         unsafe {
             EnableWindow(self.effects, i32::from(has));
-            EnableWindow(self.frequency, i32::from(timed && self.effects_on()));
+            // The frequency sets the one schedule of every effect: the
+            // films' with Effects on, the column wave with 3D effects on.
+            // SAFETY: a live checkbox of this dialog.
+            let wave_on =
+                preset.lift && SendMessageW(self.effects_3d, BM_GETCHECK, 0, 0) as usize == CHECKED;
+            EnableWindow(
+                self.frequency,
+                i32::from((timed && self.effects_on()) || wave_on),
+            );
             EnableWindow(
                 self.effects_3d,
                 i32::from(variation_has_3d_effects(film, look)),
@@ -246,7 +254,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                         d.update_effects();
                     }
                 }
-                (ID_EFFECTS, c) if u32::from(c) == BN_CLICKED => {
+                (ID_EFFECTS | ID_EFFECTS_3D, c) if u32::from(c) == BN_CLICKED => {
                     if let Some(d) = state {
                         d.update_effects();
                     }
