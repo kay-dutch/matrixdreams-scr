@@ -67,9 +67,9 @@ pub struct Options {
 enum Place {
     /// A real monitor: its rectangle in logical points.
     Monitor(Rect),
-    /// Test window `i`, tiled three to a row with no gaps, as monitors of
-    /// one desktop would be.
-    Tile(usize),
+    /// A test window, tiled three to a row with no gaps, as monitors of
+    /// one desktop would be: its corner in the world, in physical pixels.
+    Tile(u32, u32),
     /// The only screen.
     Alone,
 }
@@ -189,8 +189,35 @@ fn moved_far(origin: (f64, f64), pos: (f64, f64), threshold: f64) -> bool {
 /// not the user's.
 const INPUT_GRACE: Duration = Duration::from_millis(1000);
 
-/// Size of a `--test` window in physical pixels.
+/// Size of a `--test` window in physical pixels when the screen's size is
+/// unknown.
 const TILE: (u32, u32) = (480, 300);
+
+/// Room around the `--test` windows in physical pixels: the left and top
+/// margins, and the gaps between windows across and down (their title
+/// bars).
+const TILE_MARGIN: (u32, u32) = (40, 60);
+const TILE_GAP: (u32, u32) = (20, 60);
+
+/// Size of each of `n` `--test` windows in physical pixels: 16:10, as
+/// large as three to a row fit on a screen of `screen` physical pixels.
+fn tile_size(screen: Option<PhysicalSize<u32>>, n: usize) -> (u32, u32) {
+    let Some(screen) = screen else {
+        return TILE;
+    };
+    let cols = n.clamp(1, 3) as u32;
+    let rows = n.div_ceil(3).max(1) as u32;
+    let w = screen
+        .width
+        .saturating_sub(2 * TILE_MARGIN.0 + (cols - 1) * TILE_GAP.0)
+        / cols;
+    let h = screen
+        .height
+        .saturating_sub(2 * TILE_MARGIN.1 + (rows - 1) * TILE_GAP.1)
+        / rows;
+    let (w, h) = (w.min(h * 16 / 10), h.min(w * 10 / 16));
+    if w < TILE.0 { TILE } else { (w, h) }
+}
 
 impl App {
     fn exits_on_input(&self) -> bool {
@@ -211,10 +238,7 @@ impl App {
         );
         match screen.place {
             Place::Monitor(rect) => Rect::new(rect.x, rect.y, w, h),
-            Place::Tile(k) => {
-                let (tw, th) = (f64::from(TILE.0) / scale, f64::from(TILE.1) / scale);
-                Rect::new((k % 3) as f64 * tw, (k / 3) as f64 * th, w, h)
-            }
+            Place::Tile(x, y) => Rect::new(f64::from(x) / scale, f64::from(y) / scale, w, h),
             Place::Alone => Rect::new(0.0, 0.0, w, h),
         }
     }
@@ -285,7 +309,7 @@ impl App {
                 (plan, reference)
             }
             Mode::Test(n) => {
-                let (w, h) = TILE;
+                let (w, h) = tile_size(event_loop.primary_monitor().map(|m| m.size()), *n);
                 let on = matrix_dreams_core::settings::screens_on(&self.options.monitors, *n);
                 let plan = (0..*n)
                     .filter(|i| on[*i])
@@ -296,10 +320,10 @@ impl App {
                             .with_resizable(false)
                             .with_inner_size(PhysicalSize::new(w, h))
                             .with_position(PhysicalPosition::new(
-                                40 + (i as i32 % 3) * (w as i32 + 20),
-                                60 + (i as i32 / 3) * (h as i32 + 60),
+                                (TILE_MARGIN.0 + (i as u32 % 3) * (w + TILE_GAP.0)) as i32,
+                                (TILE_MARGIN.1 + (i as u32 / 3) * (h + TILE_GAP.1)) as i32,
                             ));
-                        (attrs, Place::Tile(i))
+                        (attrs, Place::Tile((i as u32 % 3) * w, (i as u32 / 3) * h))
                     })
                     .collect();
                 (plan, n / 2)
@@ -1298,5 +1322,17 @@ mod tests {
     fn threshold_is_a_radius() {
         assert!(!moved_far((0.0, 0.0), (20.0, 20.0), 30.0));
         assert!(moved_far((0.0, 0.0), (25.0, 25.0), 30.0));
+    }
+
+    #[test]
+    fn test_windows_fill_the_screen_three_to_a_row() {
+        let retina = Some(PhysicalSize::new(3024, 1964));
+        assert_eq!(tile_size(retina, 3), (968, 605));
+        assert_eq!(tile_size(retina, 6), (968, 605));
+        // Three rows: their height sets the size.
+        let (w, h) = tile_size(retina, 9);
+        assert!(3 * h + 2 * TILE_MARGIN.1 + 2 * TILE_GAP.1 <= 1964 && w < 968);
+        assert_eq!(tile_size(None, 3), TILE);
+        assert_eq!(tile_size(Some(PhysicalSize::new(800, 600)), 3), TILE);
     }
 }

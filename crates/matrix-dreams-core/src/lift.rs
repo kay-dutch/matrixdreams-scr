@@ -11,7 +11,7 @@
 /// for it (`crate::effects::Kind::Wave`).
 pub const DURATION: f32 = 5.0;
 /// Seconds it takes at the films' speed: briskly, as a ripple runs over
-/// water (`Preset::effects_3d_time`; also the flight's page turn).
+/// water (`Preset::effects_3d_time`).
 pub const QUICK: f32 = 3.0;
 /// How far a column rises at the wave's crest: this share of the way
 /// toward the eye (its glyphs grow by 1 / (1 - LIFT)).

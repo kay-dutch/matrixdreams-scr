@@ -34,6 +34,14 @@ pub const BREAK: f32 = 8.0;
 pub const CRUISE: f32 = 50.0;
 /// Seconds the camera takes to slow to a stop before the next wall.
 pub const ARRIVE: f32 = 10.0;
+/// How much the spreading dissolve ("3D effects") speeds up as it runs:
+/// it starts at its plain pace and ends `1 / (1 - TEAR_ACCEL)` times
+/// faster (see [`tear_reach`]).
+pub const TEAR_ACCEL: f32 = 0.75;
+/// Seconds the spreading dissolve ("3D effects") takes at the films'
+/// speed, a little quicker than the column wave (`Preset::tear_time`; at
+/// the "Calm" speed it takes `lift::DURATION`, as the wave).
+pub const TEAR_QUICK: f32 = 2.0;
 /// Seconds per cycle.
 pub const CYCLE: f32 = FLAT + BREAK + CRUISE + ARRIVE;
 
@@ -52,15 +60,23 @@ pub struct FlightState {
     pub travel: f32,
     /// How much of the field shows: 0 flat (the wall only), 1 in flight.
     pub reveal: f32,
-    /// How far the torn wall's page has turned: 0 flat, 1 gone; over
-    /// `page_time` seconds (see [`at`]; the "3D effects" tear crosses as
-    /// briskly as the column wave), faster than the reveal. 0 again for the
-    /// arrival,
-    /// which gathers the next wall without the tear.
+    /// The spreading dissolve's clock ("3D effects"): 0 flat, 1 done; at
+    /// an even pace over `page_time` seconds (see [`at`]; as brisk as the
+    /// column wave), well ahead of the reveal. 0 again for the arrival,
+    /// which gathers the next wall without it.
     pub page: f32,
     /// Whether every [`LAYERS_PER_CYCLE`]th layer is a wall (the flight
     /// into 3D); the endless flight has none.
     pub walls: bool,
+}
+
+/// When the spreading dissolve reaches the point `share` of its run away
+/// from its origin, as a share of its plain run (`share` itself): the same
+/// pace at the start, then faster and faster, `accel` (0 to below 1)
+/// setting how much. `rain.wgsl`'s `tear_share` does the same.
+pub fn tear_reach(share: f32, accel: f32) -> f32 {
+    let s = share.clamp(0.0, 1.0);
+    s - 0.5 * accel * s * s
 }
 
 /// Smoothstep.
@@ -70,7 +86,7 @@ fn ease(x: f32) -> f32 {
 }
 
 /// The flight at `t` seconds, its wall's page (the "3D effects" tear)
-/// turning over `page_time` seconds (`Preset::effects_3d_time`).
+/// turning over `page_time` seconds (`Preset::tear_time`).
 pub fn at(t: f32, page_time: f32) -> FlightState {
     let t = t.max(0.0) + (FLAT - FIRST_FLAT);
     let cycle = (t / CYCLE).floor();
@@ -84,7 +100,7 @@ pub fn at(t: f32, page_time: f32) -> FlightState {
         (
             v * x * x / (2.0 * BREAK),
             ease(x / BREAK),
-            ease(x / page_time),
+            (x / page_time).min(1.0),
         )
     } else if local < FLAT + BREAK + CRUISE {
         let x = local - FLAT - BREAK;
@@ -223,6 +239,21 @@ pub fn layers(seed: u32, state: FlightState, torn: bool) -> Vec<Layer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dissolve_starts_at_its_pace_then_speeds_up() {
+        assert_eq!(tear_reach(0.3, 0.0), 0.3);
+        let pace = |s: f32| (tear_reach(s + 1e-3, TEAR_ACCEL) - tear_reach(s, TEAR_ACCEL)) / 1e-3;
+        assert!((pace(0.0) - 1.0).abs() < 1e-2);
+        // Always onward, ever faster, done sooner.
+        let mut last = pace(0.0);
+        for i in 1..=99 {
+            let now = pace(i as f32 / 100.0);
+            assert!(now > 0.0 && now < last);
+            last = now;
+        }
+        assert!(tear_reach(1.0, TEAR_ACCEL) < 1.0);
+    }
 
     #[test]
     fn the_page_turns_briskly_and_the_arrival_does_without() {

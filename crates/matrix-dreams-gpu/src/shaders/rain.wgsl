@@ -44,7 +44,7 @@ struct Rain {
     festive: vec4<f32>,      // the Christmas hat: on (1/0), the figure's head top (x, y in her heights), -
     tear: vec4<f32>,         // the flight's spreading dissolve: origin x, run (world points), way (0 both, 1 rightward, 2 leftward), lean (0: none)
     lift: vec4<f32>,         // the column wave: crest x, half width (world points), the crest's rise (0: none), -
-    page: vec4<f32>,         // -, -, -, - (unused)
+    tear1: vec4<f32>,        // the dissolve, more: how much it speeds up as it runs (flight::tear_reach), its clock (FlightState::page), -, -
     title0: vec4<f32>,       // title: shown (1/0), image height / width, padding / height, width (z0)
     title1: vec4<f32>,       // title: its centre and eye, the main screen's centre (world points); where the title's letters end (share of the image's height), -
     title_bands: array<vec4<f32>, 4>, // title bands, top first: depth (z0), offset x, y (z0), alpha
@@ -426,8 +426,10 @@ fn shade_lit(c: i32, r: i32, uv: vec2<f32>, t: f32, px_range: f32, fx: vec2<f32>
 // so the dissolve spreads from there with no edge; the depth behind fades
 // in the same way. `u.tear.w` is the lean (0: none, the plain dissolve).
 
-// Distance from the dissolve's origin at screen point x, as a share of its
-// run (0 at the origin, 1 at the far edge).
+// When the dissolve reaches screen point x, as a share of its plain run:
+// the distance from its origin as a share of the run (0 at the origin, 1 at
+// the far edge), through flight::tear_reach (the same pace at the start,
+// then faster and faster).
 fn tear_share(x: f32) -> f32 {
     var d = abs(x - u.tear.x);
     if (u.tear.z > 1.5) {
@@ -435,7 +437,8 @@ fn tear_share(x: f32) -> f32 {
     } else if (u.tear.z > 0.5) {
         d = x - u.tear.x;
     }
-    return clamp(d / max(u.tear.y, 1.0), 0.0, 1.0);
+    let s = clamp(d / max(u.tear.y, 1.0), 0.0, 1.0);
+    return s - 0.5 * u.tear1.x * s * s;
 }
 
 // The column wave (matrix-dreams-core's `lift.rs`): how far column `c`
@@ -485,9 +488,12 @@ fn flight(world: vec2<f32>, px_range: f32) -> vec2<f32> {
     // first (unspread, the layers' brightness fades it in with the reveal).
     let lean = u.tear.w;
     let spreading = lean > 0.0;
+    // Spreading, the wall goes on its own clock, at an even pace over the
+    // "3D effects" time, well ahead of the reveal (the camera's 8 s break).
+    let clock = u.tear1.y;
     tear_behind = reveal;
     if (spreading) {
-        tear_behind = clamp((reveal - lean * tear_share(world.x)) / (1.0 - lean), 0.0, 1.0);
+        tear_behind = clamp((clock - lean * tear_share(world.x)) / (1.0 - lean), 0.0, 1.0);
     }
     for (var i = 0u; i < u.flight2.z; i++) {
         let lf = u.layer_f[i];
@@ -513,7 +519,7 @@ fn flight(world: vec2<f32>, px_range: f32) -> vec2<f32> {
         if (is_wall && spreading) {
             // The column's own moment, as unspread (it goes once the reveal
             // passes (1 - h) / (1 - occupancy)), leaned toward its distance
-            // from the origin.
+            // from the origin, on the dissolve's clock.
             let x = eye.x + ((f32(c) + 0.5) * u.cell.x - shift.x - eye.x) / q;
             let share = tear_share(x);
             let own = (1.0 - h) / (1.0 - occupancy);
@@ -524,11 +530,11 @@ fn flight(world: vec2<f32>, px_range: f32) -> vec2<f32> {
                 // spread), at its own leaned moment, and comes back with
                 // the field everywhere in the break's last stretch, whole
                 // at its end as unspread.
-                let gone = reveal >= mix(h / occupancy, share, lean);
+                let gone = clock >= mix(h / occupancy, share, lean);
                 keeper = select(1.0, clamp((reveal - lean) / (1.0 - lean), 0.0, 1.0), gone);
                 kept = keeper > 0.0;
             } else {
-                kept = reveal < mix(own, share, lean);
+                kept = clock < mix(own, share, lean);
             }
         } else {
             kept = h < select(occupancy, mix(1.0, occupancy, reveal), is_wall);

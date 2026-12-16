@@ -472,6 +472,12 @@ pub struct Preset {
     /// the flight's page turn (`lift::QUICK`, or `lift::DURATION` at the
     /// "Calm" speed).
     pub effects_3d_time: f32,
+    /// How much the flight's spreading dissolve speeds up as it runs
+    /// (`flight::tear_reach`; 0: an even pace).
+    pub tear_accel: f32,
+    /// Seconds the flight's spreading dissolve takes (`flight::TEAR_QUICK`,
+    /// or `lift::DURATION` at the "Calm" speed).
+    pub tear_time: f32,
 }
 
 impl Preset {
@@ -541,6 +547,8 @@ impl Preset {
             tear: false,
             lift: false,
             effects_3d_time: crate::lift::QUICK,
+            tear_accel: crate::flight::TEAR_ACCEL,
+            tear_time: crate::flight::TEAR_QUICK,
             flight: false,
             endless: false,
             golden: false,
@@ -614,6 +622,8 @@ impl Preset {
             tear: false,
             lift: false,
             effects_3d_time: crate::lift::QUICK,
+            tear_accel: crate::flight::TEAR_ACCEL,
+            tear_time: crate::flight::TEAR_QUICK,
             flight: false,
             endless: false,
             golden: false,
@@ -684,6 +694,8 @@ impl Preset {
             tear: false,
             lift: false,
             effects_3d_time: crate::lift::QUICK,
+            tear_accel: crate::flight::TEAR_ACCEL,
+            tear_time: crate::flight::TEAR_QUICK,
             flight: false,
             endless: false,
             golden: false,
@@ -746,6 +758,10 @@ impl Preset {
         // calmer pace when calm.
         self.effects_3d_time = match speed {
             Speed::Film => crate::lift::QUICK,
+            Speed::Calm => crate::lift::DURATION,
+        };
+        self.tear_time = match speed {
+            Speed::Film => crate::flight::TEAR_QUICK,
             Speed::Calm => crate::lift::DURATION,
         };
         self.fall_speed *= k;
@@ -826,7 +842,7 @@ impl Preset {
         if self.endless {
             crate::flight::endless(t)
         } else {
-            crate::flight::at(t, self.effects_3d_time)
+            crate::flight::at(t, self.tear_time)
         }
     }
 
@@ -905,7 +921,9 @@ const TUNABLE: &str = "columns, glyph_aspect, edge_crop, stroke, fall_speed, spe
                        head_intensity, head_glow, bloom_size, bloom_levels, bloom_strength, trail_glow, high_pass, dither, \
                        head_r, head_g, head_b, failure, depth_scale, depth_dim, \
                        effects (0/1), effect_every (s), effect (1 squares, 3 sweep, 4 interference, 5 renew, 6 wave), intro (0/1), \
-                       wave (0/1: the column wave, one after another)";
+                       wave (0/1: the column wave, one after another), \
+                       tear_accel (0 to 0.95: how much the flight's dissolve speeds up), \
+                       tear_time (s: how long the flight's dissolve takes)";
 
 impl Preset {
     /// Apply overrides like `head_glow=3,columns=50` (for tuning by eye;
@@ -965,6 +983,14 @@ impl Preset {
                     continue;
                 }
                 "effect_every" => &mut self.effect_every,
+                "tear_time" => {
+                    self.tear_time = v.max(0.5);
+                    continue;
+                }
+                "tear_accel" => {
+                    self.tear_accel = v.clamp(0.0, 0.95);
+                    continue;
+                }
                 "intro" => {
                     self.intro = v > 0.0;
                     continue;
@@ -1066,6 +1092,7 @@ mod tests {
                     flicker: base.flicker,
                     change: base.change,
                     effects_3d_time: base.effects_3d_time,
+                    tear_time: base.tear_time,
                     ..calm
                 };
                 assert_eq!(restored, base, "{film:?} {look:?}");

@@ -147,8 +147,9 @@ struct RainUniform {
     /// The column wave (`matrix_dreams_core::lift`): its crest's x and its
     /// half width (world points), the crest's rise (0: none), -.
     lift: [f32; 4],
-    /// -, -, -, - (unused; kept for the layout).
-    page: [f32; 4],
+    /// The spreading dissolve, more: how much it speeds up as it runs
+    /// (`flight::tear_reach`), its clock (`FlightState::page`), -, -.
+    tear1: [f32; 4],
     /// The title (`matrix_dreams_core::title`): shown (1/0), the image's
     /// height over its width, its padding as a share of its height, the
     /// title's width in z0.
@@ -1410,7 +1411,7 @@ impl Renderer {
             } else {
                 [0.0; 4]
             },
-            page: [0.0; 4],
+            tear1: [preset.tear_accel.clamp(0.0, 0.95), flight.page, 0.0, 0.0],
             lift: match lift {
                 Some(l) => {
                     let half = lift::HALF_WIDTH * frame.z0 as f32;
