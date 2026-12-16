@@ -468,6 +468,10 @@ pub struct Preset {
     /// The column wave now and then (`lift`): the plain rain looks, with
     /// the "3D effects" setting on; not in the showcase.
     pub lift: bool,
+    /// Seconds the "3D effects" take to cross the desk: the column wave and
+    /// the flight's page turn (`lift::QUICK`, or `lift::DURATION` at the
+    /// "Calm" speed).
+    pub effects_3d_time: f32,
 }
 
 impl Preset {
@@ -536,6 +540,7 @@ impl Preset {
             stammer: false,
             tear: false,
             lift: false,
+            effects_3d_time: crate::lift::QUICK,
             flight: false,
             endless: false,
             golden: false,
@@ -608,6 +613,7 @@ impl Preset {
             stammer: false,
             tear: false,
             lift: false,
+            effects_3d_time: crate::lift::QUICK,
             flight: false,
             endless: false,
             golden: false,
@@ -677,6 +683,7 @@ impl Preset {
             stammer: false,
             tear: false,
             lift: false,
+            effects_3d_time: crate::lift::QUICK,
             flight: false,
             endless: false,
             golden: false,
@@ -735,6 +742,12 @@ impl Preset {
     /// the trace's intro keep their timing.
     pub fn at_speed(mut self, speed: Speed) -> Preset {
         let k = speed.factor();
+        // Our own 3D effects cross briskly as in the films, at their
+        // calmer pace when calm.
+        self.effects_3d_time = match speed {
+            Speed::Film => crate::lift::QUICK,
+            Speed::Calm => crate::lift::DURATION,
+        };
         self.fall_speed *= k;
         self.flicker *= k;
         self.change = match self.change {
@@ -813,7 +826,7 @@ impl Preset {
         if self.endless {
             crate::flight::endless(t)
         } else {
-            crate::flight::at(t)
+            crate::flight::at(t, self.effects_3d_time)
         }
     }
 
@@ -1052,12 +1065,24 @@ mod tests {
                     fall_speed: base.fall_speed,
                     flicker: base.flicker,
                     change: base.change,
+                    effects_3d_time: base.effects_3d_time,
                     ..calm
                 };
                 assert_eq!(restored, base, "{film:?} {look:?}");
             }
         }
         assert!(Speed::Calm.factor() < 1.0 && Speed::Calm.factor() > 0.3);
+        // The 3D effects: brisk as in the films, calmer when calm.
+        let film = Film::Two.preset_in(Look::Rain);
+        assert_eq!(
+            film.clone().at_speed(Speed::Film).effects_3d_time,
+            crate::lift::QUICK
+        );
+        assert_eq!(
+            film.at_speed(Speed::Calm).effects_3d_time,
+            crate::lift::DURATION
+        );
+        const { assert!(crate::lift::QUICK < crate::lift::DURATION) };
     }
 
     #[test]

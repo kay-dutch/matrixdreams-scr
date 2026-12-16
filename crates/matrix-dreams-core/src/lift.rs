@@ -6,9 +6,13 @@
 //! effects' one schedule (`crate::effects::Kind::Wave`), so never beside
 //! another effect.
 
-/// Seconds a wave takes to cross the desk, whatever its width: briskly,
-/// as a ripple runs over water.
+/// Seconds a wave takes to cross the desk, whatever its width, at the
+/// "Calm" speed: the longest, so the effects' schedule keeps this much room
+/// for it (`crate::effects::Kind::Wave`).
 pub const DURATION: f32 = 5.0;
+/// Seconds it takes at the films' speed: briskly, as a ripple runs over
+/// water (`Preset::effects_3d_time`; also the flight's page turn).
+pub const QUICK: f32 = 3.0;
 /// How far a column rises at the wave's crest: this share of the way
 /// toward the eye (its glyphs grow by 1 / (1 - LIFT)).
 pub const LIFT: f32 = 0.1;

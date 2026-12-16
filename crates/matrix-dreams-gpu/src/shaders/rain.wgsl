@@ -42,9 +42,9 @@ struct Rain {
     fig0: vec4<f32>,         // corridor figure: depth (z0), x (z0), walk phase, turn (0..1)
     fig1: vec4<f32>,         // corridor figure: alpha (0 = none), height (z0), hand on hip (0..1), atlas frame + 1 (0 = drawn)
     festive: vec4<f32>,      // the Christmas hat: on (1/0), the figure's head top (x, y in her heights), -
-    tear: vec4<f32>,         // the flight's tear: origin x, run (world points), way (0 both, 1 rightward, 2 leftward), curl radius (world points; 0: none)
+    tear: vec4<f32>,         // the flight's spreading dissolve: origin x, run (world points), way (0 both, 1 rightward, 2 leftward), lean (0: none)
     lift: vec4<f32>,         // the column wave: crest x, half width (world points), the crest's rise (0: none), -
-    page: vec4<f32>,         // the torn wall's page: 0 flat to 1 gone, -, -, -
+    page: vec4<f32>,         // -, -, -, - (unused)
     title0: vec4<f32>,       // title: shown (1/0), image height / width, padding / height, width (z0)
     title1: vec4<f32>,       // title: its centre and eye, the main screen's centre (world points); where the title's letters end (share of the image's height), -
     title_bands: array<vec4<f32>, 4>, // title bands, top first: depth (z0), offset x, y (z0), alpha
@@ -419,29 +419,23 @@ fn shade_lit(c: i32, r: i32, uv: vec2<f32>, t: f32, px_range: f32, fx: vec2<f32>
 // strips at growing depth; each layer is the rain under its own seed. The
 // wall layers (every `per`th) are whole and unshifted, so at rest the wall
 // before the eye *is* the 2D rain, pixel for pixel.
-// The flight's tear, turned like a page: a straight front runs from the
-// origin outward as the reveal grows; behind it the wall has gone, just
-// ahead of it the wall curls like a page being turned (its code squeezed
-// toward the front and darker as it turns away), beyond it the wall lies
-// flat. `u.tear.w` is the curl's radius (world points).
+// The flight's spreading dissolve (the "3D effects" tear): the wall
+// dissolves column by column as it always has, each column at its own
+// random moment, but the moments lean toward the column's distance from a
+// starting point (the middle of the main screen, or one edge of the desk),
+// so the dissolve spreads from there with no edge; the depth behind fades
+// in the same way. `u.tear.w` is the lean (0: none, the plain dissolve).
 
-// Distance from the tear's origin along its run at screen point x, and the
-// way it runs there (1 rightward, -1 leftward).
-fn tear_dist(x: f32) -> vec2<f32> {
+// Distance from the dissolve's origin at screen point x, as a share of its
+// run (0 at the origin, 1 at the far edge).
+fn tear_share(x: f32) -> f32 {
+    var d = abs(x - u.tear.x);
     if (u.tear.z > 1.5) {
-        return vec2<f32>(u.tear.x - x, -1.0);
+        d = u.tear.x - x;
+    } else if (u.tear.z > 0.5) {
+        d = x - u.tear.x;
     }
-    if (u.tear.z > 0.5) {
-        return vec2<f32>(x - u.tear.x, 1.0);
-    }
-    return vec2<f32>(abs(x - u.tear.x), select(-1.0, 1.0, x >= u.tear.x));
-}
-
-// The front's distance from the origin: from a curl's width before it as
-// the page starts to turn to past the far edge once it has (the page runs
-// on its own, brisker clock: `FlightState::page`).
-fn tear_front() -> f32 {
-    return u.page.x * (u.tear.y + 2.0 * u.tear.w) - u.tear.w;
+    return clamp(d / max(u.tear.y, 1.0), 0.0, 1.0);
 }
 
 // The column wave (matrix-dreams-core's `lift.rs`): how far column `c`
@@ -487,30 +481,13 @@ fn flight(world: vec2<f32>, px_range: f32) -> vec2<f32> {
     let reveal = u.flight1.x;
     let occupancy = u.flight1.z;
     var v = vec2<f32>(0.0);
-    // Reality is thin: the wall turns away like a page and the field shows
-    // where it has gone (untorn, the layers' brightness fades it in with
-    // the reveal).
-    let tearing = u.tear.w > 0.0;
+    // Reality is thin: dissolving from one place, it shows the depth there
+    // first (unspread, the layers' brightness fades it in with the reveal).
+    let lean = u.tear.w;
+    let spreading = lean > 0.0;
     tear_behind = reveal;
-    var page_x = world.x;
-    var page_shade = 1.0;
-    var page_gone = false;
-    if (tearing) {
-        let radius = u.tear.w;
-        let dd = tear_dist(world.x);
-        let d = dd.x - tear_front();
-        // The front: sharp, a pixel and a half soft.
-        tear_behind = 1.0 - smoothstep(-1.5 * u.inv_scale, 1.5 * u.inv_scale, d);
-        page_gone = d < 0.0;
-        if (d >= 0.0 && d < radius) {
-            // The curl: the page bent round a cylinder at the front; what
-            // shows at distance d is the paper at s along it, seen as
-            // the cylinder turns away (darker toward the front).
-            let k = 1.0 - d / radius;
-            let s = radius - radius * asin(k);
-            page_x = world.x + dd.y * (s - d);
-            page_shade = 0.3 + 0.7 * sqrt(max(1.0 - k * k, 0.0));
-        }
+    if (spreading) {
+        tear_behind = clamp((reveal - lean * tear_share(world.x)) / (1.0 - lean), 0.0, 1.0);
     }
     for (var i = 0u; i < u.flight2.z; i++) {
         let lf = u.layer_f[i];
@@ -519,24 +496,44 @@ fn flight(world: vec2<f32>, px_range: f32) -> vec2<f32> {
         let q = lf.x;
         let bright = lf.y;
         let is_wall = lu.z != 0u;
-        let torn_wall = is_wall && tearing;
-        let w = select(world, vec2<f32>(page_x, world.y), torn_wall);
-        let p = eye + (w - eye) * q;
+        let p = eye + (world - eye) * q;
         let shift = lf.zw * u.cell;
         let f = (p + shift) / u.cell;
         let c = i32(floor(f.x));
         let r = i32(floor(f.y));
         // Walls are whole at rest and thin out to the field's occupancy as
-        // they break up (torn: where the page has turned away); ordinary
-        // layers keep their own columns. The hash is
+        // they break up; ordinary layers keep their own columns. The hash is
         // hash(SALT_LAYER_OCC, n, c, 0) under the layer's seed, its first
         // half done on the CPU.
-        var gone = reveal;
-        if (torn_wall) {
-            gone = select(0.0, 1.0, page_gone);
+        let h = unit(mix32(mix32(lu.y ^ u32(c)) ^ 0u));
+        var kept: bool;
+        // A wall column the dissolve keeps for the field (below the
+        // occupancy) but has taken away for now: how much of it shows.
+        var keeper = 1.0;
+        if (is_wall && spreading) {
+            // The column's own moment, as unspread (it goes once the reveal
+            // passes (1 - h) / (1 - occupancy)), leaned toward its distance
+            // from the origin.
+            let x = eye.x + ((f32(c) + 0.5) * u.cell.x - shift.x - eye.x) / q;
+            let share = tear_share(x);
+            let own = (1.0 - h) / (1.0 - occupancy);
+            if (own > 1.0) {
+                // One of the field's columns (as unspread, it never goes):
+                // it goes with its neighbours all the same (a column left
+                // standing alone where the dissolve began broke the
+                // spread), at its own leaned moment, and comes back with
+                // the field everywhere in the break's last stretch, whole
+                // at its end as unspread.
+                let gone = reveal >= mix(h / occupancy, share, lean);
+                keeper = select(1.0, clamp((reveal - lean) / (1.0 - lean), 0.0, 1.0), gone);
+                kept = keeper > 0.0;
+            } else {
+                kept = reveal < mix(own, share, lean);
+            }
+        } else {
+            kept = h < select(occupancy, mix(1.0, occupancy, reveal), is_wall);
         }
-        let keep = select(occupancy, mix(1.0, occupancy, gone), is_wall);
-        if (unit(mix32(mix32(lu.y ^ u32(c)) ^ 0u)) >= keep) {
+        if (!kept) {
             continue;
         }
         seed = lu.x;
@@ -547,10 +544,10 @@ fn flight(world: vec2<f32>, px_range: f32) -> vec2<f32> {
             fx = mix(effect(centre), fx, reveal);
         }
         let s = shade_fx(c, r, f - floor(f), u.time, max(px_range / q, 1.0), fx);
-        if (tearing && !is_wall) {
+        if (spreading && !is_wall) {
             v += s * bright * tear_behind;
-        } else if (torn_wall && !page_gone) {
-            v += s * bright * page_shade;
+        } else if (keeper < 1.0) {
+            v += s * bright * keeper;
         } else {
             v += s * bright;
         }

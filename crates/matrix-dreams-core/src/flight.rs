@@ -30,11 +30,6 @@ pub const FLAT: f32 = 45.0;
 pub const FIRST_FLAT: f32 = 18.0;
 /// Seconds the wall takes to break up while the camera speeds up.
 pub const BREAK: f32 = 8.0;
-/// Seconds the torn wall's page turn takes to cross the desk (the "3D
-/// effects" tear) at the start of the break: briskly, as the column wave
-/// crosses (`crate::lift::DURATION`). The arrival does without: the next
-/// wall gathers as it always has.
-pub const PAGE: f32 = crate::lift::DURATION;
 /// Seconds of flight at cruising speed.
 pub const CRUISE: f32 = 50.0;
 /// Seconds the camera takes to slow to a stop before the next wall.
@@ -58,7 +53,9 @@ pub struct FlightState {
     /// How much of the field shows: 0 flat (the wall only), 1 in flight.
     pub reveal: f32,
     /// How far the torn wall's page has turned: 0 flat, 1 gone; over
-    /// [`PAGE`] seconds, faster than the reveal. 0 again for the arrival,
+    /// `page_time` seconds (see [`at`]; the "3D effects" tear crosses as
+    /// briskly as the column wave), faster than the reveal. 0 again for the
+    /// arrival,
     /// which gathers the next wall without the tear.
     pub page: f32,
     /// Whether every [`LAYERS_PER_CYCLE`]th layer is a wall (the flight
@@ -72,8 +69,9 @@ fn ease(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// The flight at `t` seconds.
-pub fn at(t: f32) -> FlightState {
+/// The flight at `t` seconds, its wall's page (the "3D effects" tear)
+/// turning over `page_time` seconds (`Preset::effects_3d_time`).
+pub fn at(t: f32, page_time: f32) -> FlightState {
     let t = t.max(0.0) + (FLAT - FIRST_FLAT);
     let cycle = (t / CYCLE).floor();
     let local = t - cycle * CYCLE;
@@ -83,7 +81,11 @@ pub fn at(t: f32) -> FlightState {
         (0.0, 0.0, 0.0)
     } else if local < FLAT + BREAK {
         let x = local - FLAT;
-        (v * x * x / (2.0 * BREAK), ease(x / BREAK), ease(x / PAGE))
+        (
+            v * x * x / (2.0 * BREAK),
+            ease(x / BREAK),
+            ease(x / page_time),
+        )
     } else if local < FLAT + BREAK + CRUISE {
         let x = local - FLAT - BREAK;
         (v * BREAK / 2.0 + v * x, 1.0, 1.0)
@@ -225,20 +227,23 @@ mod tests {
     #[test]
     fn the_page_turns_briskly_and_the_arrival_does_without() {
         let start = FIRST_FLAT;
-        assert_eq!(at(start - 0.01).page, 0.0);
-        // Turned within PAGE seconds, while the break goes on.
-        assert!((at(start + PAGE).page - 1.0).abs() < 1e-6);
-        assert!(at(start + PAGE).reveal < 1.0);
-        assert!(at(start + PAGE / 2.0).page > at(start + PAGE / 2.0).reveal);
+        assert_eq!(at(start - 0.01, crate::lift::QUICK).page, 0.0);
+        // Turned within crate::lift::QUICK seconds, while the break goes on.
+        assert!((at(start + crate::lift::QUICK, crate::lift::QUICK).page - 1.0).abs() < 1e-6);
+        assert!(at(start + crate::lift::QUICK, crate::lift::QUICK).reveal < 1.0);
+        assert!(
+            at(start + crate::lift::QUICK / 2.0, crate::lift::QUICK).page
+                > at(start + crate::lift::QUICK / 2.0, crate::lift::QUICK).reveal
+        );
         // Whole through the cruise; none in the arrival.
         let arrive = start + BREAK + CRUISE;
-        assert_eq!(at(arrive - 1.0).page, 1.0);
-        assert_eq!(at(arrive + 0.01).page, 0.0);
-        assert_eq!(at(arrive + ARRIVE - 0.01).page, 0.0);
+        assert_eq!(at(arrive - 1.0, crate::lift::QUICK).page, 1.0);
+        assert_eq!(at(arrive + 0.01, crate::lift::QUICK).page, 0.0);
+        assert_eq!(at(arrive + ARRIVE - 0.01, crate::lift::QUICK).page, 0.0);
         // Never back and forth within a phase.
         let mut last = 0.0;
-        for i in 0..((PAGE * 100.0) as u32) {
-            let p = at(start + i as f32 / 100.0).page;
+        for i in 0..((crate::lift::QUICK * 100.0) as u32) {
+            let p = at(start + i as f32 / 100.0, crate::lift::QUICK).page;
             assert!(p >= last);
             last = p;
         }
@@ -246,12 +251,12 @@ mod tests {
 
     #[test]
     fn layers_are_the_wall_alone_when_flat() {
-        let flat = layers(7, at(1.0), false);
+        let flat = layers(7, at(1.0, crate::lift::QUICK), false);
         assert_eq!(flat.len(), 1);
         let wall = flat[0];
         assert!(wall.wall && wall.depth == 1.0 && wall.bright > 0.0);
         assert_eq!(wall.shift, [0.0, 0.0]);
-        let flying = layers(7, at(FIRST_FLAT + BREAK + 10.0), false);
+        let flying = layers(7, at(FIRST_FLAT + BREAK + 10.0, crate::lift::QUICK), false);
         assert!(flying.len() > 4 && flying.len() <= VISIBLE_LAYERS as usize);
         assert!(flying.windows(2).all(|p| p[0].depth < p[1].depth));
         // The column key is the occupancy hash with the column left out.
@@ -269,12 +274,12 @@ mod tests {
 
     #[test]
     fn a_cycle_starts_flat_and_ends_exactly_before_the_next_wall() {
-        let start = at(0.0);
+        let start = at(0.0, crate::lift::QUICK);
         assert_eq!((start.wall, start.travel, start.reveal), (0, 0.0, 0.0));
-        assert_eq!(at(FIRST_FLAT - 0.01).reveal, 0.0);
-        assert!(at(FIRST_FLAT + 0.5).reveal > 0.0);
+        assert_eq!(at(FIRST_FLAT - 0.01, crate::lift::QUICK).reveal, 0.0);
+        assert!(at(FIRST_FLAT + 0.5, crate::lift::QUICK).reveal > 0.0);
         // Times below are of the timeline proper (the first flat shortened).
-        let at = |t: f32| at(t - (FLAT - FIRST_FLAT));
+        let at = |t: f32| at(t - (FLAT - FIRST_FLAT), crate::lift::QUICK);
         let end = at(CYCLE - 1e-3);
         let span = LAYERS_PER_CYCLE as f32 * LAYER_GAP;
         assert!((end.travel - span).abs() < 1e-3, "{}", end.travel);
@@ -328,7 +333,7 @@ mod tests {
     #[test]
     fn the_camera_moves_smoothly_forward() {
         // One whole cycle of the timeline proper.
-        let at = |t: f32| at(t - (FLAT - FIRST_FLAT));
+        let at = |t: f32| at(t - (FLAT - FIRST_FLAT), crate::lift::QUICK);
         let mut last = at(0.0);
         let dt = 1.0 / 30.0;
         let mut top = 0.0f32;

@@ -40,9 +40,11 @@ const FIGURE_FROM_ATLAS: bool = true;
 /// Bloom strength on Neo's screen in the trace's intro (measured on the
 /// film: a halo of a few pixels, fading to 3 % of the letters).
 const NEO_BLOOM: f32 = 0.3;
-/// The radius of the page's curl at the flight's tear, in screen widths
-/// (`z0`).
-const TEAR_CURL: f32 = 0.06;
+/// How much each wall column's moment in the flight's spreading dissolve
+/// leans toward its distance from the origin (0: the plain random
+/// dissolve, 1: a straight front): enough to spread, too little for an
+/// edge.
+const TEAR_LEAN: f32 = 0.75;
 /// Entries in the palette lookup texture.
 const LUT_SIZE: usize = 256;
 
@@ -137,16 +139,15 @@ struct RainUniform {
     /// The festive hat (`set_festive`): on (1/0), the top of the figure's
     /// head in her frame (x, y in her heights), -.
     festive: [f32; 4],
-    /// The flight's tear (the wall turning away like a page from one place
+    /// The flight's spreading dissolve (the wall dissolving from one place
     /// outward): origin x, the distance it runs (world points), how (0
-    /// both ways from the origin, 1 rightward, 2 leftward), the curl's
-    /// radius (world points; 0: no tear).
+    /// both ways from the origin, 1 rightward, 2 leftward), how much each
+    /// column's moment leans toward its distance (0: the plain dissolve).
     tear: [f32; 4],
     /// The column wave (`matrix_dreams_core::lift`): its crest's x and its
     /// half width (world points), the crest's rise (0: none), -.
     lift: [f32; 4],
-    /// The torn wall's page (`FlightState::page`, 0 flat to 1 gone), -, -,
-    /// -.
+    /// -, -, -, - (unused; kept for the layout).
     page: [f32; 4],
     /// The title (`matrix_dreams_core::title`): shown (1/0), the image's
     /// height over its width, its padding as a share of its height, the
@@ -1315,7 +1316,11 @@ impl Renderer {
             None
         };
         // The column wave, in the plain rain only (not while flying).
-        let lift = effect.filter(|e| e.kind == effects::Kind::Wave && !preset.flight);
+        // (It crosses in `effects_3d_time`: briskly as in the films, the
+        // schedule keeps room for the calm pace.)
+        let lift = effect.filter(|e| {
+            e.kind == effects::Kind::Wave && !preset.flight && e.age < preset.effects_3d_time
+        });
         let rain = RainUniform {
             origin: [frame.origin[0] as f32, frame.origin[1] as f32],
             cell: [frame.grid.cell_w as f32, frame.grid.cell_h as f32],
@@ -1392,26 +1397,25 @@ impl Renderer {
                 let cycle = flight.wall / flight::LAYERS_PER_CYCLE;
                 let (left, right) = (frame.desk[0], frame.desk[0] + frame.desk[2]);
                 let main = frame.main[0].clamp(left, right);
-                let curl = TEAR_CURL * frame.z0 as f32;
                 match matrix_dreams_core::rain::hash(frame.seed, 41, cycle, 0, 0) % 4 {
-                    2 => [left as f32, (right - left) as f32, 1.0, curl],
-                    3 => [right as f32, (right - left) as f32, 2.0, curl],
+                    2 => [left as f32, (right - left) as f32, 1.0, TEAR_LEAN],
+                    3 => [right as f32, (right - left) as f32, 2.0, TEAR_LEAN],
                     _ => [
                         main as f32,
                         (main - left).max(right - main) as f32,
                         0.0,
-                        curl,
+                        TEAR_LEAN,
                     ],
                 }
             } else {
                 [0.0; 4]
             },
-            page: [flight.page, 0.0, 0.0, 0.0],
+            page: [0.0; 4],
             lift: match lift {
                 Some(l) => {
                     let half = lift::HALF_WIDTH * frame.z0 as f32;
                     let (left, width) = (frame.desk[0] as f32, frame.desk[2] as f32);
-                    let progress = l.age / lift::DURATION;
+                    let progress = l.age / preset.effects_3d_time;
                     let s = if l.dir > 0.0 {
                         progress
                     } else {
