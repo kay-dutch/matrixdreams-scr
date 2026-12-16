@@ -130,6 +130,9 @@ struct RainUniform {
     fx2: [f32; 4],
     fig0: [f32; 4],
     fig1: [f32; 4],
+    /// The festive hat (`set_festive`): on (1/0), the top of the figure's
+    /// head in her frame (x, y in her heights), -.
+    festive: [f32; 4],
     /// The title (`matrix_dreams_core::title`): shown (1/0), the image's
     /// height over its width, its padding as a share of its height, the
     /// title's width in z0.
@@ -191,6 +194,21 @@ struct TraceUniform {
 /// (`set_viewer`); with "Neo" and the film's call time when unset (renders,
 /// recordings).
 static INTRO: std::sync::RwLock<Option<Intro>> = std::sync::RwLock::new(None);
+
+/// Whether it is the festive season (`matrix_dreams_core::festive`): set by
+/// the program at each start from the local date; off in renders and
+/// recordings unless asked for.
+static FESTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Put the Christmas hat on the showcase's title and the corridor's woman
+/// (or take it off).
+pub fn set_festive(on: bool) {
+    FESTIVE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn festive() -> bool {
+    FESTIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Set whom the trace look's intro greets (see
 /// `matrix_dreams_core::trace::greeting_name`) and when its call came in
@@ -1349,6 +1367,12 @@ impl Renderer {
                 frame.desk[1] as f32,
             ],
             fx2: [frame.desk[3] as f32, 0.0, 0.0, 0.0],
+            festive: {
+                let head = figure.map_or([0.0, 1.0], |f| {
+                    figure::HEADS[(f.frame as usize).min(figure::HEADS.len() - 1)]
+                });
+                [if festive() { 1.0 } else { 0.0 }, head[0], head[1], 0.0]
+            },
             fig0: figure.map_or([0.0; 4], |f| [f.depth, f.x, f.walk, f.turn]),
             fig1: [
                 figure.map_or(0.0, |f| f.alpha),
@@ -1400,7 +1424,14 @@ impl Renderer {
             trail_glow: preset.trail_glow,
             _pad: 0.0,
             // The corridor's B channel is the figure's red dress.
-            red: if preset.corridor { 1.0 } else { 0.0 },
+            // The corridor's B is the figure's red dress; the title's,
+            // while the festive hat shows on it (1's rain under the title
+            // has no depth layer to need B).
+            red: if preset.corridor || (festive() && title.is_some()) {
+                1.0
+            } else {
+                0.0
+            },
             wipe: match over {
                 Some(progress) => [
                     progress,

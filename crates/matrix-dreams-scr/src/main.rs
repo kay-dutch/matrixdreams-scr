@@ -419,6 +419,14 @@ fn desk(cli: &Cli, scale: f64) -> World {
     }
 }
 
+/// `MATRIX_DREAMS_FESTIVE=1`: the Christmas hat in a render or recording
+/// whatever the date.
+fn festive_if_asked() {
+    if std::env::var("MATRIX_DREAMS_FESTIVE").is_ok_and(|v| v == "1") {
+        matrix_dreams_gpu::set_festive(true);
+    }
+}
+
 fn main() -> Result<()> {
     init_logging();
     let raw: Vec<String> = std::env::args().skip(1).collect();
@@ -471,8 +479,16 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Mode::Dump { path } => dump(&cli, &settings, &path),
-        Mode::Record { path } => record(&cli, &settings, &path),
+        // Renders and recordings stay timeless unless asked for the
+        // season.
+        Mode::Dump { path } => {
+            festive_if_asked();
+            dump(&cli, &settings, &path)
+        }
+        Mode::Record { path } => {
+            festive_if_asked();
+            record(&cli, &settings, &path)
+        }
         Mode::Bench(frames) => bench(&cli, &settings, frames),
         mode => {
             // Renders and recordings keep the film's "Neo" and call time.

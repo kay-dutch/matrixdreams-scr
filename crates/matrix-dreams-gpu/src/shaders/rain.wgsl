@@ -41,6 +41,7 @@ struct Rain {
     fx2: vec4<f32>,          // effect: desk height, -, -, -
     fig0: vec4<f32>,         // corridor figure: depth (z0), x (z0), walk phase, turn (0..1)
     fig1: vec4<f32>,         // corridor figure: alpha (0 = none), height (z0), hand on hip (0..1), atlas frame + 1 (0 = drawn)
+    festive: vec4<f32>,      // the Christmas hat: on (1/0), the figure's head top (x, y in her heights), -
     title0: vec4<f32>,       // title: shown (1/0), image height / width, padding / height, width (z0)
     title1: vec4<f32>,       // title: its centre and eye, the main screen's centre (world points); where the title's letters end (share of the image's height), -
     title_bands: array<vec4<f32>, 4>, // title bands, top first: depth (z0), offset x, y (z0), alpha
@@ -56,6 +57,56 @@ struct Rain {
 var<private> seed: u32;
 // The corridor figure's red dress, for the B channel.
 var<private> corridor_red: f32;
+// The Christmas hat's light where it shows: red (to B), white (to G), and
+// how much it covers what is behind.
+var<private> hat_red: f32;
+var<private> hat_white: f32;
+var<private> hat_cover: f32;
+
+// Signed distance to triangle (a, b, c), negative inside.
+fn sd_triangle(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> f32 {
+    let e0 = b - a;
+    let e1 = c - b;
+    let e2 = a - c;
+    let v0 = p - a;
+    let v1 = p - b;
+    let v2 = p - c;
+    let q0 = v0 - e0 * clamp(dot(v0, e0) / dot(e0, e0), 0.0, 1.0);
+    let q1 = v1 - e1 * clamp(dot(v1, e1) / dot(e1, e1), 0.0, 1.0);
+    let q2 = v2 - e2 * clamp(dot(v2, e2) / dot(e2, e2), 0.0, 1.0);
+    let s = sign(e0.x * e2.y - e0.y * e2.x);
+    let d = min(min(
+        vec2<f32>(dot(q0, q0), s * (v0.x * e0.y - v0.y * e0.x)),
+        vec2<f32>(dot(q1, q1), s * (v1.x * e1.y - v1.y * e1.x))),
+        vec2<f32>(dot(q2, q2), s * (v2.x * e2.y - v2.y * e2.x)));
+    return -sqrt(d.x) * sign(d.y);
+}
+
+// Signed distance to a box of half size `b` with corners rounded by `r`.
+fn sd_round_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - b + r;
+    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// The Christmas hat at point `h` in its own units (its height 1; origin the
+// middle of the fur band, y up; tipped `tilt` radians, positive to the
+// left), `aa` a pixel in those units: (red, white, cover). A red cone
+// leaning over, a white fur band, a white pom-pom at the tip.
+fn hat(h0: vec2<f32>, tilt: f32, aa: f32) -> vec3<f32> {
+    let cs = vec2<f32>(cos(tilt), sin(tilt));
+    let h = vec2<f32>(cs.x * h0.x + cs.y * h0.y, -cs.y * h0.x + cs.x * h0.y);
+    // A Santa hat's cone droops: its tip hangs off to the side.
+    let cone = min(
+        sd_triangle(h, vec2<f32>(-0.48, 0.04), vec2<f32>(0.48, 0.04), vec2<f32>(-0.18, 0.72)),
+        sd_triangle(h, vec2<f32>(-0.30, 0.40), vec2<f32>(0.10, 0.70), vec2<f32>(-0.78, 0.50)));
+    let band = sd_round_box(h, vec2<f32>(0.56, 0.12), 0.1);
+    let pom = length(h - vec2<f32>(-0.80, 0.48)) - 0.12;
+    let fur = 1.0 - smoothstep(-aa, aa, min(band, pom));
+    let red = (1.0 - smoothstep(-aa, aa, cone)) * (1.0 - fur);
+    // A little shading: the cone darker toward its far side and tip.
+    let shade = 0.75 + 0.25 * clamp(0.5 - h.x, 0.0, 1.0) - 0.15 * clamp(h.y, 0.0, 1.0);
+    return vec3<f32>(red * shade, fur, max(red, fur));
+}
 
 @group(0) @binding(0) var<uniform> u: Rain;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
@@ -513,6 +564,9 @@ fn figure_sd(q0: vec2<f32>, walk: f32, side: f32, pose: f32) -> vec2<f32> {
 // fitted, sleeveless red satin cocktail dress, halter neck with a draped
 // cowl front, shoulders and upper back bare, ruched at the waist, fitted
 // to the knee; made of red glyphs, raining pixels at this distance.
+// The hat's height on her, in her heights (her head is about 0.11 wide).
+const FIGURE_HAT: f32 = 0.12;
+
 fn figure(d: vec2<f32>, t: f32, px_range: f32) -> vec3<f32> {
     let alpha = u.fig1.x;
     let zf = u.fig0.x;
@@ -523,7 +577,8 @@ fn figure(d: vec2<f32>, t: f32, px_range: f32) -> vec3<f32> {
     // Her plane: the ray's point at her depth; feet on the floor.
     let p = d * zf;
     let q = vec2<f32>(p.x - u.fig0.y, CORRIDOR_H - p.y) / height;
-    if (abs(q.x) > 0.3 || q.y < -0.05 || q.y > 1.05) {
+    // (Up to 1.2: room for the festive hat above her head.)
+    if (abs(q.x) > 0.3 || q.y < -0.05 || q.y > 1.2) {
         return vec3<f32>(0.0);
     }
     var sd: vec2<f32>;
@@ -547,10 +602,6 @@ fn figure(d: vec2<f32>, t: f32, px_range: f32) -> vec3<f32> {
     }
     // A pixel's size in her units, for a soft, unaliased edge.
     let px = u.cell.x / u.flight0.z / zf / height * 0.05 + 0.002;
-    let inside = 1.0 - smoothstep(-px, px, sd.x);
-    if (inside <= 0.0) {
-        return vec3<f32>(0.0);
-    }
     // Filled with code: her own small rain, every cell lit (wave raised),
     // tiny glyphs that at a distance read as fine lines.
     seed = u.seed ^ 0x2545f491u;
@@ -561,6 +612,25 @@ fn figure(d: vec2<f32>, t: f32, px_range: f32) -> vec3<f32> {
     let cover = coverage(g.now, cells - floor(cells), max(px_range * 0.4 / zf, 1.0));
     let w = wave(c, r, u.time).wave;
     let light = (0.35 + 0.65 * w) * cover + 0.12;
+    if (u.festive.x > 0.5) {
+        // The Christmas hat on her head, bobbing with it, made of her code
+        // like her dress: its red as bright as the dress's, its fur a pale
+        // code only a little brighter than her body, so it stays a detail
+        // of her, not the brightest thing on her.
+        let k = hat((q - vec2<f32>(u.festive.y, u.festive.z - 0.025)) / FIGURE_HAT, 0.25, px / FIGURE_HAT);
+        let fog_hat = min(1.0, 1.6 / zf) * exp(-zf / 14.0);
+        // (A base under the glyphs, as the dress's sheen gives it, so the
+        // shape reads.)
+        hat_red = k.x * (1.2 * light + 0.2) * fog_hat * alpha;
+        hat_white = k.y * (0.5 * light + 0.12) * min(2.0 * fog_hat, 1.0) * alpha;
+        hat_cover = k.z * alpha * 0.85;
+    }
+    // Her body ends at the top of her frame (1.05); above it only the hat
+    // draws (the atlas lookup clamps, so it would repeat its top row).
+    let inside = select(1.0 - smoothstep(-px, px, sd.x), 0.0, q.y > 1.05);
+    if (inside <= 0.0) {
+        return vec3<f32>(0.0);
+    }
     // A faint rim, so she reads against the walls.
     let rim = 0.25 * (1.0 - smoothstep(0.0, 0.008, abs(sd.x)));
     let fog = min(1.0, 1.6 / zf) * exp(-zf / 14.0);
@@ -680,6 +750,13 @@ fn corridor(world: vec2<f32>, px_range: f32) -> vec2<f32> {
     let fig = figure(d, t, px_range);
     v = mix(v, vec2<f32>(fig.x, 0.0), fig.z);
     corridor_red = fig.y;
+    if (hat_cover > 0.0) {
+        // Her Christmas hat, in front of her and the walls.
+        // The corridor's palette ends in green, not white: the fur goes
+        // through the heads' colour.
+        v = v * (1.0 - hat_cover) + vec2<f32>(0.0, hat_white);
+        corridor_red = corridor_red * (1.0 - hat_cover) + hat_red;
+    }
     // Sparkles: points of white light in the air, on planes that drift
     // toward the eye; each fades in from the dark far away and out again
     // before it would sweep past the eye. Hashed under the world's seed:
@@ -719,6 +796,11 @@ fn corridor(world: vec2<f32>, px_range: f32) -> vec2<f32> {
 // The image is a distance field (`tools/make_title_atlas.py`): 2048 px
 // wide, 0.5 on the outline over a range of 16 px.
 const TITLE_IMAGE_W: f32 = 2048.0;
+// The festive hat on the title: the middle of its fur band on the M's
+// top-left (the M spans image pixels 45-240 across, 44-217 down), and its
+// height, in image pixels.
+const TITLE_HAT_AT: vec2<f32> = vec2<f32>(128.0, 50.0);
+const TITLE_HAT_SIZE: f32 = 170.0;
 const TITLE_RANGE: f32 = 16.0;
 const TITLE_BANDS: u32 = 4u;
 const TITLE_EXTRUDE: i32 = 6;
@@ -785,6 +867,23 @@ fn title(world: vec2<f32>) -> vec3<f32> {
             }
         }
     }
+    if (u.festive.x > 0.5 && u.title_bands[0].w > 0.0) {
+        // The Christmas hat, on the M's top, riding the title's top band.
+        let b = u.title_bands[0];
+        let p = eye + (world - eye) * b.x;
+        let image = vec2<f32>(TITLE_IMAGE_W, TITLE_IMAGE_W * u.title0.y);
+        let ip = vec2<f32>(
+            (p.x - eye.x - b.y * z0) / width + 0.5,
+            (p.y - eye.y - b.z * z0) / height + 0.5,
+        ) * image;
+        var hp = (ip - TITLE_HAT_AT) / TITLE_HAT_SIZE;
+        hp.y = -hp.y;
+        let aa = max(b.x * u.inv_scale * TITLE_IMAGE_W / width / TITLE_HAT_SIZE, 0.004);
+        let k = hat(hp, 0.12, aa) * b.w;
+        hat_red = k.x;
+        hat_white = k.y;
+        hat_cover = k.z;
+    }
     return out;
 }
 
@@ -803,6 +902,9 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var v: vec2<f32>;
     var depth_share = 1.0;
     corridor_red = 0.0;
+    hat_red = 0.0;
+    hat_white = 0.0;
+    hat_cover = 0.0;
     if (u.flight1.w > 1.5) {
         v = corridor(world, px_range);
         depth_share = 0.0;
@@ -829,6 +931,14 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         // The title stands in front of the rain and hides it.
         let t = title(world);
         v = v * (1.0 - t.z) + t.xy;
+        if (hat_cover > 0.0) {
+            // The hat sits in front of the title: red to B (the composite's
+            // red path), its fur white through the heads' colour.
+            // White through the top of the palette (no glow: 1's rain
+            // gives its trail none), so the fur stays crisp.
+            v = v * (1.0 - hat_cover) + vec2<f32>(hat_white, 0.0);
+            depth = depth * (1.0 - hat_cover) + 0.7 * hat_red;
+        }
     }
     // Interference: the rain's own glyphs, again, in a channel of their own
     // (alpha) that the composite shows only blurred and adds on top: bars

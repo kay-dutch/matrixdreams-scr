@@ -81,6 +81,44 @@ fn of(set: (u32, u32), i: u32) -> u32 {
     set.0 + i.min(set.1 - 1)
 }
 
+/// The top of her head in each rotoscoped frame ([`frames`] order), in
+/// units of her height from the soles of her feet: x from her centre line,
+/// y up. Measured from `assets/figure/woman.json` (the frame's highest
+/// point, and the middle of its outline within 0.06 of it).
+pub const HEADS: [[f32; 2]; frames::COUNT as usize] = [
+    [0.0000, 0.9939],
+    [-0.0030, 0.9944],
+    [-0.0042, 1.0058],
+    [-0.0030, 1.0022],
+    [0.0000, 0.9939],
+    [0.0030, 0.9944],
+    [0.0042, 1.0058],
+    [0.0030, 1.0022],
+    [0.0000, 0.9939],
+    [0.0030, 0.9944],
+    [0.0042, 1.0058],
+    [0.0030, 1.0022],
+    [0.0000, 0.9939],
+    [-0.0030, 0.9944],
+    [-0.0042, 1.0058],
+    [-0.0030, 1.0022],
+    [0.0000, 1.0073],
+    [-0.0057, 1.0073],
+    [-0.0091, 1.0073],
+    [-0.0095, 1.0073],
+    [-0.0074, 1.0073],
+    [-0.0040, 1.0073],
+    [0.0000, 1.0073],
+    [0.0000, 1.0074],
+    [-0.0025, 1.0080],
+    [-0.0070, 1.0076],
+    [-0.0094, 1.0064],
+    [-0.0094, 1.0064],
+    [-0.0094, 1.0065],
+    [-0.0123, 1.0062],
+    [-0.0094, 1.0063],
+];
+
 /// The frame of a walk set at walk phase `walk` (radians; a cycle is 2π).
 fn walking(set: (u32, u32), walk: f32) -> u32 {
     let cycle = (walk / std::f32::consts::TAU).rem_euclid(1.0);
@@ -120,6 +158,16 @@ pub fn at(seed: u32, t: f32) -> Option<Figure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn her_head_tops_every_frame() {
+        assert_eq!(HEADS.len(), frames::COUNT as usize);
+        assert!(
+            HEADS
+                .iter()
+                .all(|h| h[0].abs() < 0.03 && (0.98..1.02).contains(&h[1]))
+        );
+    }
 
     #[test]
     fn she_appears_walks_away_and_dissolves() {

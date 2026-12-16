@@ -4,11 +4,16 @@
 
 use matrix_dreams_core::trace::greeting_name;
 
-/// Hand the viewer to the renderer (`matrix_dreams_gpu::set_viewer`).
+/// Hand the viewer to the renderer (`matrix_dreams_gpu::set_viewer`), and
+/// the season (`matrix_dreams_gpu::set_festive`): both from the start.
 pub fn set() {
     let name = greeting_name(full_name().as_deref());
     tracing::info!(personal = name != "Neo", "the intro's greeting");
-    matrix_dreams_gpu::set_viewer(&name, local_now());
+    let now = local_now();
+    matrix_dreams_gpu::set_viewer(&name, now);
+    let festive = matrix_dreams_core::festive(now[0], now[1]);
+    tracing::info!(festive, "the season");
+    matrix_dreams_gpu::set_festive(festive);
 }
 
 /// The account's full name: on macOS the user record's, elsewhere its

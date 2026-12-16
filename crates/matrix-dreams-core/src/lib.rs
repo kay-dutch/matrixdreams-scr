@@ -50,6 +50,13 @@ pub fn fall_in(since: std::time::Duration) -> f32 {
     (since.as_secs_f32() / FALL_IN).clamp(0.0, 1.0)
 }
 
+/// Whether the date (month 1-12, day) is in the festive season, 15
+/// December to 7 January: the showcase's title and the corridor's woman
+/// wear a Christmas hat.
+pub fn festive(month: u32, day: u32) -> bool {
+    (month == 12 && day >= 15) || (month == 1 && day <= 7)
+}
+
 /// A pause longer than this (nothing drawn: the displays off, every window
 /// hidden, the saver's display link stopped) ends in a fresh start: a new
 /// rain on a new clock, faded in. Nobody saw the old one, and the clock,
@@ -69,6 +76,14 @@ pub use world::{Grid, Rect, World};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_festive_season_runs_from_mid_december_to_twelfth_night() {
+        assert!(!festive(12, 14));
+        assert!(festive(12, 15) && festive(12, 25) && festive(12, 31));
+        assert!(festive(1, 1) && festive(1, 7));
+        assert!(!festive(1, 8) && !festive(6, 15) && !festive(11, 30));
+    }
 
     #[test]
     fn a_fresh_start_is_another_rain() {
