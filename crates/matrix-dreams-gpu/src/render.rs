@@ -45,6 +45,14 @@ const NEO_BLOOM: f32 = 0.3;
 /// dissolve, 1: a straight front): enough to spread, too little for an
 /// edge.
 const TEAR_LEAN: f32 = 0.75;
+
+/// Whether flight cycle `cycle` leaves its wall with the spreading
+/// dissolve when the "3D effects" are on: three cycles in four (from the
+/// middle, the left edge, the right edge); the fourth dissolves the old
+/// way, everywhere at once, so the old way stays in the mix.
+fn spreads(seed: u32, cycle: u32) -> bool {
+    !matrix_dreams_core::rain::hash(seed, 41, cycle, 0, 0).is_multiple_of(4)
+}
 /// Entries in the palette lookup texture.
 const LUT_SIZE: usize = 256;
 
@@ -1286,12 +1294,13 @@ impl Renderer {
         };
         let mut layer_f = [[0.0f32; 4]; LAYERS];
         let mut layer_u = [[0u32; 4]; LAYERS];
+        // Leaving its wall with the spreading dissolve ("3D effects").
+        let torn = preset.tear
+            && flight.walls
+            && flight.page > 0.0
+            && spreads(frame.seed, flight.wall / flight::LAYERS_PER_CYCLE);
         let layers = if preset.flight {
-            flight::layers(
-                frame.seed,
-                flight,
-                preset.tear && flight.walls && flight.page > 0.0,
-            )
+            flight::layers(frame.seed, flight, torn)
         } else {
             Vec::new()
         };
@@ -1391,16 +1400,17 @@ impl Renderer {
                 frame.desk[1] as f32,
             ],
             fx2: [frame.desk[3] as f32, 0.0, 0.0, 0.0],
-            tear: if preset.tear && flight.walls && flight.page > 0.0 {
+            tear: if torn {
                 // Each cycle tears its own way: from the middle of the
-                // main screen outward (half the time), or from the left or
-                // right edge of the desk across every screen.
+                // main screen outward, or from the left or right edge of
+                // the desk across every screen (see `spreads`).
                 let cycle = flight.wall / flight::LAYERS_PER_CYCLE;
                 let (left, right) = (frame.desk[0], frame.desk[0] + frame.desk[2]);
                 let main = frame.main[0].clamp(left, right);
                 match matrix_dreams_core::rain::hash(frame.seed, 41, cycle, 0, 0) % 4 {
                     2 => [left as f32, (right - left) as f32, 1.0, TEAR_LEAN],
                     3 => [right as f32, (right - left) as f32, 2.0, TEAR_LEAN],
+                    // 1 (0 does not spread).
                     _ => [
                         main as f32,
                         (main - left).max(right - main) as f32,
