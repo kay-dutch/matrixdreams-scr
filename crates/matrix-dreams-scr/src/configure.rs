@@ -8,7 +8,9 @@
 use anyhow::Result;
 use matrix_dreams_core::Settings;
 use matrix_dreams_core::effects::FREQUENCIES;
-use matrix_dreams_core::film::{SPEEDS, VARIATIONS, variation_index, variation_name};
+use matrix_dreams_core::film::{
+    SPEEDS, VARIATIONS, variation_has_3d_effects, variation_index, variation_name,
+};
 use matrix_dreams_core::pace::SMOOTHNESSES;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -53,6 +55,7 @@ const ID_EFFECTS: u16 = 109;
 const ID_FREQUENCY: u16 = 110;
 const ID_SMOOTHNESS: u16 = 111;
 const ID_SPEED: u16 = 112;
+const ID_EFFECTS_3D: u16 = 113;
 /// The screen checkboxes: `ID_SCREEN + index`.
 const ID_SCREEN: u16 = 200;
 
@@ -137,6 +140,7 @@ struct Dialog {
     frequency: HWND,
     smoothness: HWND,
     speed: HWND,
+    effects_3d: HWND,
     /// One checkbox per screen, left to right.
     screens: Vec<HWND>,
     link: HWND,
@@ -171,6 +175,9 @@ impl Dialog {
             .copied()
             .unwrap_or_default();
         s.speed = SPEEDS.get(pick(self.speed)).copied().unwrap_or_default();
+        // SAFETY: a live checkbox of this dialog.
+        s.effects_3d =
+            unsafe { SendMessageW(self.effects_3d, BM_GETCHECK, 0, 0) as usize == CHECKED };
         s.monitors = self.screens_on();
         s.normalized()
     }
@@ -194,6 +201,10 @@ impl Dialog {
         unsafe {
             EnableWindow(self.effects, i32::from(has));
             EnableWindow(self.frequency, i32::from(timed && self.effects_on()));
+            EnableWindow(
+                self.effects_3d,
+                i32::from(variation_has_3d_effects(film, look)),
+            );
         }
     }
 
@@ -409,7 +420,7 @@ pub fn run(parent: Option<isize>) -> Result<bool> {
     const ROW: i32 = 34;
     let control_x = MARGIN + LABEL_W + 4;
     let control_w = WIDTH - MARGIN - control_x;
-    let rows = 5;
+    let rows = 6;
     let all = monitors();
     let screen_rows = (all.len() as i32 - 1) / 4;
     let height = 48 + rows * ROW + 22 * screen_rows + 30 + 44 + 28;
@@ -571,6 +582,20 @@ pub fn run(parent: Option<isize>) -> Result<bool> {
     // SAFETY: a live combo box.
     unsafe { SendMessageW(frequency, CB_SETCURSEL, frequency_selected, 0) };
     y += ROW;
+    label("3D effects", y);
+    let effects_3d = child(
+        "BUTTON",
+        "On",
+        BS_AUTOCHECKBOX as WINDOW_STYLE | WS_TABSTOP,
+        ID_EFFECTS_3D,
+        control_x,
+        y + 6,
+        56,
+        20,
+    );
+    // SAFETY: a live checkbox.
+    unsafe { SendMessageW(effects_3d, BM_SETCHECK, usize::from(settings.effects_3d), 0) };
+    y += ROW;
     label("Frame rate", y);
     let smoothness_items: Vec<String> = SMOOTHNESSES.iter().map(|s| s.name().to_string()).collect();
     let smoothness = combo(
@@ -688,6 +713,7 @@ pub fn run(parent: Option<isize>) -> Result<bool> {
         frequency,
         smoothness,
         speed,
+        effects_3d,
         screens,
         link,
         fonts: vec![normal, bold, small, fine],

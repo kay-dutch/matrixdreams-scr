@@ -42,6 +42,7 @@ struct Rain {
     fig0: vec4<f32>,         // corridor figure: depth (z0), x (z0), walk phase, turn (0..1)
     fig1: vec4<f32>,         // corridor figure: alpha (0 = none), height (z0), hand on hip (0..1), atlas frame + 1 (0 = drawn)
     festive: vec4<f32>,      // the Christmas hat: on (1/0), the figure's head top (x, y in her heights), -
+    tear: vec4<f32>,         // the flight's tear: origin x, run (world points), way (0 both, 1 rightward, 2 leftward), curl radius (world points; 0: none)
     title0: vec4<f32>,       // title: shown (1/0), image height / width, padding / height, width (z0)
     title1: vec4<f32>,       // title: its centre and eye, the main screen's centre (world points); where the title's letters end (share of the image's height), -
     title_bands: array<vec4<f32>, 4>, // title bands, top first: depth (z0), offset x, y (z0), alpha
@@ -57,6 +58,9 @@ struct Rain {
 var<private> seed: u32;
 // The corridor figure's red dress, for the B channel.
 var<private> corridor_red: f32;
+// The flight's tear at this pixel: how far the field behind the wall shows
+// (1 where the wall has gone).
+var<private> tear_behind: f32;
 // The Christmas hat's light where it shows: red (to B), white (to G), and
 // how much it covers what is behind.
 var<private> hat_red: f32;
@@ -413,11 +417,60 @@ fn shade_lit(c: i32, r: i32, uv: vec2<f32>, t: f32, px_range: f32, fx: vec2<f32>
 // strips at growing depth; each layer is the rain under its own seed. The
 // wall layers (every `per`th) are whole and unshifted, so at rest the wall
 // before the eye *is* the 2D rain, pixel for pixel.
+// The flight's tear, turned like a page: a straight front runs from the
+// origin outward as the reveal grows; behind it the wall has gone, just
+// ahead of it the wall curls like a page being turned (its code squeezed
+// toward the front and darker as it turns away), beyond it the wall lies
+// flat. `u.tear.w` is the curl's radius (world points).
+
+// Distance from the tear's origin along its run at screen point x, and the
+// way it runs there (1 rightward, -1 leftward).
+fn tear_dist(x: f32) -> vec2<f32> {
+    if (u.tear.z > 1.5) {
+        return vec2<f32>(u.tear.x - x, -1.0);
+    }
+    if (u.tear.z > 0.5) {
+        return vec2<f32>(x - u.tear.x, 1.0);
+    }
+    return vec2<f32>(abs(x - u.tear.x), select(-1.0, 1.0, x >= u.tear.x));
+}
+
+// The front's distance from the origin: from a curl's width before it at
+// the reveal's start to past the far edge at its end.
+fn tear_front() -> f32 {
+    return u.flight1.x * (u.tear.y + 2.0 * u.tear.w) - u.tear.w;
+}
+
 fn flight(world: vec2<f32>, px_range: f32) -> vec2<f32> {
     let eye = u.flight0.xy;
     let reveal = u.flight1.x;
     let occupancy = u.flight1.z;
     var v = vec2<f32>(0.0);
+    // Reality is thin: the wall turns away like a page and the field shows
+    // where it has gone (untorn, the layers' brightness fades it in with
+    // the reveal).
+    let tearing = u.tear.w > 0.0;
+    tear_behind = reveal;
+    var page_x = world.x;
+    var page_shade = 1.0;
+    var page_gone = false;
+    if (tearing) {
+        let radius = u.tear.w;
+        let dd = tear_dist(world.x);
+        let d = dd.x - tear_front();
+        // The front: sharp, a pixel and a half soft.
+        tear_behind = 1.0 - smoothstep(-1.5 * u.inv_scale, 1.5 * u.inv_scale, d);
+        page_gone = d < 0.0;
+        if (d >= 0.0 && d < radius) {
+            // The curl: the page bent round a cylinder at the front; what
+            // shows at distance d is the paper at s along it, seen as
+            // the cylinder turns away (darker toward the front).
+            let k = 1.0 - d / radius;
+            let s = radius - radius * asin(k);
+            page_x = world.x + dd.y * (s - d);
+            page_shade = 0.3 + 0.7 * sqrt(max(1.0 - k * k, 0.0));
+        }
+    }
     for (var i = 0u; i < u.flight2.z; i++) {
         let lf = u.layer_f[i];
         let lu = u.layer_u[i];
@@ -425,20 +478,27 @@ fn flight(world: vec2<f32>, px_range: f32) -> vec2<f32> {
         let q = lf.x;
         let bright = lf.y;
         let is_wall = lu.z != 0u;
-        let p = eye + (world - eye) * q;
+        let torn_wall = is_wall && tearing;
+        let w = select(world, vec2<f32>(page_x, world.y), torn_wall);
+        let p = eye + (w - eye) * q;
         let shift = lf.zw * u.cell;
         let f = (p + shift) / u.cell;
         let c = i32(floor(f.x));
+        let r = i32(floor(f.y));
         // Walls are whole at rest and thin out to the field's occupancy as
-        // they break up; ordinary layers keep their own columns. The hash is
+        // they break up (torn: where the page has turned away); ordinary
+        // layers keep their own columns. The hash is
         // hash(SALT_LAYER_OCC, n, c, 0) under the layer's seed, its first
         // half done on the CPU.
-        let keep = select(occupancy, mix(1.0, occupancy, reveal), is_wall);
+        var gone = reveal;
+        if (torn_wall) {
+            gone = select(0.0, 1.0, page_gone);
+        }
+        let keep = select(occupancy, mix(1.0, occupancy, gone), is_wall);
         if (unit(mix32(mix32(lu.y ^ u32(c)) ^ 0u)) >= keep) {
             continue;
         }
         seed = lu.x;
-        let r = i32(floor(f.y));
         // Effects show on the walls while flat, giving way as they open.
         var fx = vec3<f32>(1.0, 0.0, 0.0);
         if (is_wall && reveal < 1.0) {
@@ -446,7 +506,13 @@ fn flight(world: vec2<f32>, px_range: f32) -> vec2<f32> {
             fx = mix(effect(centre), fx, reveal);
         }
         let s = shade_fx(c, r, f - floor(f), u.time, max(px_range / q, 1.0), fx);
-        v += s * bright;
+        if (tearing && !is_wall) {
+            v += s * bright * tear_behind;
+        } else if (torn_wall && !page_gone) {
+            v += s * bright * page_shade;
+        } else {
+            v += s * bright;
+        }
     }
     return v;
 }
@@ -911,7 +977,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     } else if (u.flight1.w > 0.0) {
         v = flight(world, px_range);
         // The flat depth layer gives way to the real depth.
-        depth_share = 1.0 - u.flight1.x;
+        depth_share = 1.0 - select(u.flight1.x, tear_behind, u.tear.w > 0.0);
     } else {
         let centre = (vec2<f32>(f32(c), f32(r)) + 0.5) * u.cell;
         v = shade_fx(c, r, uv, u.time, px_range, effect(centre));

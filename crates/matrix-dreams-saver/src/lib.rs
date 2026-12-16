@@ -28,7 +28,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use matrix_dreams_core::effects::FREQUENCIES;
 use matrix_dreams_core::film::{
-    Film, Look, Preset, SPEEDS, VARIATIONS, variation_index, variation_name,
+    Film, Look, Preset, SPEEDS, VARIATIONS, variation_has_3d_effects, variation_index,
+    variation_name,
 };
 use matrix_dreams_core::machine::Machine;
 use matrix_dreams_core::pace::{self, SMOOTHNESSES};
@@ -1101,6 +1102,7 @@ struct SheetIvars {
     frequency: Retained<NSPopUpButton>,
     smoothness: Retained<NSPopUpButton>,
     speed: Retained<NSPopUpButton>,
+    effects_3d: Retained<NSButton>,
     /// One per screen, left to right. They tick and untick freely, in any
     /// order; with none ticked, Save saves the first on
     /// (`Settings::normalized`, in `write_settings`).
@@ -1188,7 +1190,7 @@ const PATREON_URL: &str = "https://patreon.com/k_dutch";
 impl SettingsSheet {
     /// Build the sheet showing `settings`.
     fn new(settings: Settings, mtm: MainThreadMarker) -> Retained<Self> {
-        let (w, h) = (440.0, 370.0);
+        let (w, h) = (440.0, 410.0);
         // SAFETY: a plain titled panel; the style and backing values are
         // ordinary constants.
         let window = unsafe {
@@ -1277,6 +1279,20 @@ impl SettingsSheet {
         );
 
         y -= 40.0;
+        label("3D effects", 20.0, y + 3.0, 140.0);
+        // SAFETY: no target needed: its state is read on Save.
+        let effects_3d = unsafe {
+            NSButton::checkboxWithTitle_target_action(&NSString::from_str("On"), None, None, mtm)
+        };
+        effects_3d.setFrame(NSRect::new(NSPoint::new(160.0, y), NSSize::new(60.0, 26.0)));
+        effects_3d.setState(if settings.effects_3d {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
+        content.addSubview(&effects_3d);
+
+        y -= 40.0;
         label("Frame rate", 20.0, y + 3.0, 140.0);
         let smoothness_items: Vec<String> =
             SMOOTHNESSES.iter().map(|s| s.name().to_string()).collect();
@@ -1360,6 +1376,7 @@ impl SettingsSheet {
             frequency,
             smoothness,
             speed,
+            effects_3d,
             screens,
             panel: RefCell::new(None),
         });
@@ -1454,6 +1471,7 @@ impl SettingsSheet {
                 .copied()
                 .unwrap_or_default(),
             speed: SPEEDS.get(index(&iv.speed)).copied().unwrap_or_default(),
+            effects_3d: iv.effects_3d.state() == NSControlStateValueOn,
             monitors: iv
                 .screens
                 .iter()
@@ -1483,6 +1501,8 @@ impl SettingsSheet {
         iv.effects.setEnabled(has);
         iv.frequency
             .setEnabled(timed && iv.effects.state() == NSControlStateValueOn);
+        iv.effects_3d
+            .setEnabled(variation_has_3d_effects(film, look));
     }
 
     /// If this sheet is still up, save what it shows and close it, giving

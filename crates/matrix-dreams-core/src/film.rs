@@ -96,6 +96,8 @@ impl Film {
         // see `effects::Kind::Renew`); 1999's stammer is film 1's rain's.
         preset.renew = look == Look::Rain;
         preset.stammer = self == Film::One && look == Look::Rain;
+        // Our own 3D effects: the tear, in the flights that leave a wall.
+        preset.tear = preset.flight && !preset.endless;
         preset
     }
 
@@ -233,6 +235,13 @@ pub const VARIATIONS: [(Film, Look); 17] = [
     (Film::Four, Look::Flight),
     (Film::Four, Look::Flight3d),
 ];
+
+/// Whether the "3D effects" switch changes anything in a variation: the
+/// flights that leave a wall, and the showcase, whose flight stages turn
+/// the page too (the dialogs enable the checkbox by this).
+pub fn variation_has_3d_effects(film: Film, look: Look) -> bool {
+    look == Look::Showcase || film.preset_in(look).has_3d_effects()
+}
 
 /// What the settings dialogs call a variation: "1 (1999) – Trace".
 pub fn variation_name(film: Film, look: Look) -> String {
@@ -450,6 +459,10 @@ pub struct Preset {
     /// 1999's stammer (`rain::STAMMER_SLOT`): film 1's Rain, always (its
     /// character, not an effect).
     pub stammer: bool,
+    /// The flight's wall tears open from one place (`rain.wgsl`'s tear)
+    /// rather than breaking up everywhere at once: the flights with walls,
+    /// with the "3D effects" setting on.
+    pub tear: bool,
 }
 
 impl Preset {
@@ -516,6 +529,7 @@ impl Preset {
             flicker: crate::trace::FLICKER,
             renew: false,
             stammer: false,
+            tear: false,
             flight: false,
             endless: false,
             golden: false,
@@ -586,6 +600,7 @@ impl Preset {
             flicker: crate::trace::FLICKER,
             renew: false,
             stammer: false,
+            tear: false,
             flight: false,
             endless: false,
             golden: false,
@@ -653,6 +668,7 @@ impl Preset {
             flicker: crate::trace::FLICKER,
             renew: false,
             stammer: false,
+            tear: false,
             flight: false,
             endless: false,
             golden: false,
@@ -674,6 +690,18 @@ impl Preset {
         self.figure = false;
         self.intro = false;
         self.fall_in = false;
+        self
+    }
+
+    /// Whether the "3D effects" switch changes anything in this look.
+    pub fn has_3d_effects(&self) -> bool {
+        self.tear
+    }
+
+    /// With the "3D effects" setting (our own, not the films': the
+    /// flight's tear): off, the wall breaks up everywhere at once.
+    pub fn with_3d(mut self, on: bool) -> Preset {
+        self.tear &= on;
         self
     }
 
@@ -1009,6 +1037,30 @@ mod tests {
             }
         }
         assert!(Speed::Calm.factor() < 1.0 && Speed::Calm.factor() > 0.3);
+    }
+
+    #[test]
+    fn the_3d_effects_switch_holds_the_tear() {
+        for film in [Film::One, Film::Two, Film::Three, Film::Four] {
+            for look in [Look::Flight, Look::Golden] {
+                let p = film.preset_in(look);
+                assert!(p.tear && p.has_3d_effects(), "{film:?} {look:?}");
+                assert!(!p.with_3d(false).tear);
+            }
+            assert!(variation_has_3d_effects(film, Look::Flight));
+            assert!(variation_has_3d_effects(film, Look::Showcase));
+            assert!(!variation_has_3d_effects(film, Look::Rain));
+            // No wall to tear: the endless 3D looks; nothing 3D: the rest.
+            for look in [
+                Look::Flight3d,
+                Look::Golden3d,
+                Look::Rain,
+                Look::Trace,
+                Look::Corridor,
+            ] {
+                assert!(!film.preset_in(look).has_3d_effects(), "{film:?} {look:?}");
+            }
+        }
     }
 
     #[test]

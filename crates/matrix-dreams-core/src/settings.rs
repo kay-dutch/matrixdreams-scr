@@ -34,6 +34,11 @@ pub struct Settings {
     /// when the machine can spare it, or 60 (see `pace`). Replaced `fps`
     /// in version 2; an old file's `fps` is ignored.
     pub smoothness: Smoothness,
+    /// Our own 3D effects (not the films'): the flight's wall tearing open.
+    /// Added after version 2 without a layout change: a file without it
+    /// has them on.
+    #[serde(default = "on")]
+    pub effects_3d: bool,
     /// How fast the rain moves: as in the films, or calm (see `Speed`).
     /// Added after version 2 without a layout change: a file without it
     /// keeps the films' pace.
@@ -55,9 +60,14 @@ impl Default for Settings {
             effect_frequency: Frequency::Normal,
             smoothness: Smoothness::Fps30,
             speed: Speed::Film,
+            effects_3d: true,
             monitors: Vec::new(),
         }
     }
+}
+
+fn on() -> bool {
+    true
 }
 
 /// Which of `connected` screens (left to right) run it, for a `monitors`
@@ -176,6 +186,7 @@ impl Settings {
     pub fn preset_for(&self, film: Film, look: Look) -> Preset {
         film.preset_in(look)
             .with_effects(self.effects, self.effect_frequency)
+            .with_3d(self.effects_3d)
             .at_speed(self.speed)
     }
 
@@ -272,6 +283,9 @@ mod tests {
 
     #[test]
     fn lenient_parsing_and_normalisation() {
+        // A file from before the 3D effects has them on; off stays off.
+        assert!(Settings::parse("film = \"2\"").unwrap().effects_3d);
+        assert!(!Settings::parse("effects_3d = false").unwrap().effects_3d);
         // The operator look, retired, reads as the rain: the rest of the
         // file still counts.
         let s = Settings::parse("film = \"1\"\nlook = \"operator\"\neffects = false").unwrap();
@@ -379,6 +393,7 @@ mod tests {
         assert_eq!(d.look, Look::Flight);
         assert_eq!(d.smoothness, Smoothness::Fps30);
         assert_eq!(d.speed, Speed::Film);
+        assert!(d.effects_3d);
         assert!(d.effects);
         assert_eq!(d.effect_frequency, Frequency::Normal);
         assert!(d.monitors.is_empty());

@@ -189,6 +189,11 @@ pub struct Cli {
     #[arg(long, value_enum)]
     pub smoothness: Option<SmoothnessArg>,
 
+    /// Our own 3D effects, on or off: the flight's wall tearing open
+    /// (saved setting, default on).
+    #[arg(long = "effects-3d", value_name = "on|off", value_parser = parse_switch)]
+    pub effects_3d: Option<bool>,
+
     /// How fast the rain moves: film (as in the films) or calm (saved
     /// setting, default film).
     #[arg(long, value_enum)]
@@ -344,6 +349,9 @@ impl Cli {
         }
         if let Some(speed) = self.speed {
             s.speed = speed.into();
+        }
+        if let Some(on) = self.effects_3d {
+            s.effects_3d = on;
         }
         if let Some(monitors) = &self.monitors {
             s.monitors = monitors.clone();

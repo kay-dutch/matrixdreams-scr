@@ -149,7 +149,9 @@ pub struct Layer {
 /// The layers in front of the eye at `state`, nearest first, for the world
 /// `seed`: at most [`VISIBLE_LAYERS`], only those bright enough to draw.
 /// Flat, the wall alone.
-pub fn layers(seed: u32, state: FlightState) -> Vec<Layer> {
+/// `torn`: whether the wall tears open (`Preset::tear`), the field behind
+/// then left whole here for the shader to show where torn.
+pub fn layers(seed: u32, state: FlightState, torn: bool) -> Vec<Layer> {
     use crate::rain::{hash, mix, unit};
     let count = VISIBLE_LAYERS as i32;
     let far = VISIBLE_LAYERS as f32 * LAYER_GAP;
@@ -170,7 +172,10 @@ pub fn layers(seed: u32, state: FlightState) -> Vec<Layer> {
             }
             let n = (state.wall as i32 + k) as u32;
             let wall = state.walls && n.is_multiple_of(LAYERS_PER_CYCLE);
-            let bright = if wall { 1.0 } else { state.reveal }
+            // The field fades in with the reveal; or, when the wall tears
+            // (`torn`), shows where it has torn (the shader masks it: see
+            // `rain.wgsl`'s tear).
+            let bright = if wall || torn { 1.0 } else { state.reveal }
                 * (1.0f32.min(1.0 / depth)
                     * ((far - depth) / (0.4 * far)).clamp(0.0, 1.0)
                     * ((depth - 0.08) / 0.3).clamp(0.0, 1.0));
@@ -207,12 +212,12 @@ mod tests {
 
     #[test]
     fn layers_are_the_wall_alone_when_flat() {
-        let flat = layers(7, at(1.0));
+        let flat = layers(7, at(1.0), false);
         assert_eq!(flat.len(), 1);
         let wall = flat[0];
         assert!(wall.wall && wall.depth == 1.0 && wall.bright > 0.0);
         assert_eq!(wall.shift, [0.0, 0.0]);
-        let flying = layers(7, at(FIRST_FLAT + BREAK + 10.0));
+        let flying = layers(7, at(FIRST_FLAT + BREAK + 10.0), false);
         assert!(flying.len() > 4 && flying.len() <= VISIBLE_LAYERS as usize);
         assert!(flying.windows(2).all(|p| p[0].depth < p[1].depth));
         // The column key is the occupancy hash with the column left out.
@@ -253,7 +258,7 @@ mod tests {
         // In flight from the first frame, the field full, no walls.
         let start = endless(0.0);
         assert_eq!((start.reveal, start.walls), (1.0, false));
-        let field = layers(7, start);
+        let field = layers(7, start, false);
         assert!(field.len() > 12 && field.iter().all(|l| !l.wall));
         assert!(field[0].depth < 0.5, "layers nearer than the screen");
         // Across the count's restart: every layer stays where it was,
@@ -261,8 +266,8 @@ mod tests {
         for k in 1..4 {
             let t = k as f32 * p;
             let dt = 1.0 / 30.0;
-            let before = layers(7, endless(t - dt / 2.0));
-            let after = layers(7, endless(t + dt / 2.0));
+            let before = layers(7, endless(t - dt / 2.0), false);
+            let after = layers(7, endless(t + dt / 2.0), false);
             let step = cruise_speed() * dt;
             for b in &before {
                 if let Some(a) = after.iter().find(|a| a.number == b.number) {

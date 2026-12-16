@@ -39,6 +39,9 @@ const FIGURE_FROM_ATLAS: bool = true;
 /// Bloom strength on Neo's screen in the trace's intro (measured on the
 /// film: a halo of a few pixels, fading to 3 % of the letters).
 const NEO_BLOOM: f32 = 0.3;
+/// The radius of the page's curl at the flight's tear, in screen widths
+/// (`z0`).
+const TEAR_CURL: f32 = 0.06;
 /// Entries in the palette lookup texture.
 const LUT_SIZE: usize = 256;
 
@@ -133,6 +136,11 @@ struct RainUniform {
     /// The festive hat (`set_festive`): on (1/0), the top of the figure's
     /// head in her frame (x, y in her heights), -.
     festive: [f32; 4],
+    /// The flight's tear (the wall turning away like a page from one place
+    /// outward): origin x, the distance it runs (world points), how (0
+    /// both ways from the origin, 1 rightward, 2 leftward), the curl's
+    /// radius (world points; 0: no tear).
+    tear: [f32; 4],
     /// The title (`matrix_dreams_core::title`): shown (1/0), the image's
     /// height over its width, its padding as a share of its height, the
     /// title's width in z0.
@@ -1270,7 +1278,7 @@ impl Renderer {
         let mut layer_f = [[0.0f32; 4]; LAYERS];
         let mut layer_u = [[0u32; 4]; LAYERS];
         let layers = if preset.flight {
-            flight::layers(frame.seed, flight)
+            flight::layers(frame.seed, flight, preset.tear && flight.walls)
         } else {
             Vec::new()
         };
@@ -1367,6 +1375,27 @@ impl Renderer {
                 frame.desk[1] as f32,
             ],
             fx2: [frame.desk[3] as f32, 0.0, 0.0, 0.0],
+            tear: if preset.tear && flight.walls {
+                // Each cycle tears its own way: from the middle of the
+                // main screen outward (half the time), or from the left or
+                // right edge of the desk across every screen.
+                let cycle = flight.wall / flight::LAYERS_PER_CYCLE;
+                let (left, right) = (frame.desk[0], frame.desk[0] + frame.desk[2]);
+                let main = frame.main[0].clamp(left, right);
+                let curl = TEAR_CURL * frame.z0 as f32;
+                match matrix_dreams_core::rain::hash(frame.seed, 41, cycle, 0, 0) % 4 {
+                    2 => [left as f32, (right - left) as f32, 1.0, curl],
+                    3 => [right as f32, (right - left) as f32, 2.0, curl],
+                    _ => [
+                        main as f32,
+                        (main - left).max(right - main) as f32,
+                        0.0,
+                        curl,
+                    ],
+                }
+            } else {
+                [0.0; 4]
+            },
             festive: {
                 let head = figure.map_or([0.0, 1.0], |f| {
                     figure::HEADS[(f.frame as usize).min(figure::HEADS.len() - 1)]
