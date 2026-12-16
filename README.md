@@ -45,7 +45,7 @@ The four films' rain, numbered as the project numbers them:
 
 ### Looks
 
-The rain itself; the rain on an operator's CRT monitor, complete with grille, soft focus, and phosphor afterglow; the trace program from the first film, where each screen traces a phone number, then another, occasionally interrupted by **SYSTEM FAILURE** (roughly every 16 minutes across the entire desk).
+The rain itself, and the trace program from the first film, where each screen traces a phone number, then another, occasionally interrupted by **SYSTEM FAILURE** (roughly every 16 minutes across the entire desk).
 
 The flight sequences, where the rain breaks apart into 3D and the camera sweeps through it, across every screen, before coming to rest in front of a new wall of rain. The same flight in the golden light of the third film. Both sequences are also available as continuous 3D flights, moving endlessly without coming to rest.
 
