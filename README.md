@@ -26,7 +26,7 @@ shows its part of one rain that covers the whole desktop.
 
 - **[Rezmason's matrix](https://github.com/Rezmason/matrix) (MIT License)** - source for the glyph artwork and much of the digital rain rendering.
 - **Courier Prime and Orbitron (SIL Open Font License)** - used for the trace program's digits and the title.
-- **NoSignal and Drivey (MIT License)** - the author's own screensavers, providing the screensaver shell.
+- **[NoSignal](https://github.com/kay-dutch/nosignal-scr) and [Drivey](https://github.com/kay-dutch/drivey-scr) (MIT License)** - the author's own screensavers, providing the screensaver shell.
 
 See [NOTICE](NOTICE) for third-party attributions, license texts, and acknowledgements.
 
