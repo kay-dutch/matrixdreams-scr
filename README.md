@@ -9,6 +9,8 @@
 [![Platforms][badge-platforms]](../../releases)
 [![Patreon](docs/patreon.svg)](https://patreon.com/k_dutch)
 
+[▶ Watch the demo on YouTube](https://www.youtube.com/watch?v=iSS57w3aqw8&t=50s)
+
 The code rain of the Matrix films as a native screensaver for macOS and
 Windows, written in Rust, made to look like the footage rather than like
 the usual approximations, and built for several monitors: every screen
